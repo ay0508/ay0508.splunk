@@ -1,1 +1,556 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Splunk 完全攻略クイズ (修正版v6)</title>
+<style>
+  :root{ --bg:#0f172a; --fg:#e5e7eb; --muted:#9ca3af; --accent:#22c55e; --warn:#f59e0b; --bad:#ef4444; --card:#1e293b; --chip:#334155; }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--fg);font-family:"Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;line-height:1.6}
+  header{position:sticky;top:0;z-index:10;background:rgba(15,23,42,0.95);border-bottom:1px solid #334155;padding:12px 0}
+  .wrap{max-width:800px;margin:0 auto;padding:0 16px}
+  .controls{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}
+  h1{margin:0;font-size:1.1rem;color:#fff}
+  .btn{border:none;border-radius:6px;padding:8px 16px;background:var(--chip);color:#fff;cursor:pointer;font-weight:bold;font-size:0.9rem;transition:0.2s}
+  .btn:hover{filter:brightness(1.2)}
+  .btn.primary{background:var(--accent);color:#000}
+  .progress{height:4px;background:#334155;margin-top:12px;border-radius:2px;overflow:hidden}
+  .bar{height:100%;background:var(--accent);width:0%;transition:width 0.3s}
+  .card{background:var(--card);margin:20px 0;padding:24px;border-radius:12px;border:1px solid #334155;box-shadow:0 4px 6px rgba(0,0,0,0.3)}
+  .qhead{display:flex;justify-content:space-between;color:var(--muted);font-size:0.9rem;margin-bottom:12px}
+  .qtext{font-size:1.15rem;margin-bottom:24px;white-space:pre-wrap;font-weight:600}
+  .choices{display:grid;gap:12px}
+  label.choice{display:flex;gap:12px;padding:16px;background:#0f172a;border:1px solid #475569;border-radius:8px;cursor:pointer;align-items:center;transition:0.2s}
+  label.choice:hover{background:#334155;border-color:var(--accent)}
+  label.choice.correct{border-color:var(--accent);background:rgba(34,197,94,0.1)}
+  label.choice.incorrect{border-color:var(--bad);background:rgba(239,68,68,0.1)}
+  .key-label { font-weight:bold; color:var(--accent); min-width:24px; }
+  .explain{margin-top:24px;padding:20px;background:#064e3b;border-radius:8px;display:none;font-size:0.95rem;line-height:1.7;border:1px solid #059669}
+  .explain strong {color: #6ee7b7; font-weight:bold;}
+  .footer{position:sticky;bottom:0;background:rgba(15,23,42,0.95);padding:16px 0;border-top:1px solid #334155}
+  .row{display:flex;gap:10px;align-items:center}
+  label.opt{font-size:0.9rem;color:var(--muted);display:flex;align-items:center;gap:6px;cursor:pointer}
+  
+  /* 合格ライン到達時のスタイル */
+  .pass-active {
+    color: #fbbf24; /* ゴールド */
+    font-weight: bold;
+    text-shadow: 0 0 10px rgba(251, 191, 36, 0.4);
+    animation: pulse 2s infinite;
+  }
+  /* 全問正解時の合格祝いボックス */
+  .congrats-box {
+    background: linear-gradient(135deg, #064e3b 0%, #065f46 100%);
+    border: 2px solid #fbbf24;
+    border-radius: 8px;
+    padding: 20px;
+    margin-bottom: 24px;
+    text-align: center;
+    color: #fff;
+    font-size: 1.2rem;
+    font-weight: bold;
+    box-shadow: 0 0 20px rgba(251, 191, 36, 0.3);
+    animation: popIn 0.5s ease-out;
+  }
+  @keyframes pulse {
+    0% { opacity: 0.8; }
+    50% { opacity: 1; text-shadow: 0 0 15px rgba(251, 191, 36, 0.7); }
+    100% { opacity: 0.8; }
+  }
+  @keyframes popIn {
+    0% { transform: scale(0.8); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="controls">
+      <h1>Splunk Quiz</h1>
+      <div class="row">
+        <span id="score">0/0</span>
+        <button class="btn" id="btnLang">🇯🇵 日本語</button>
+        <button class="btn" id="btnReset">リセット</button>
+      </div>
+    </div>
+    <div class="progress"><div class="bar" id="bar"></div></div>
+  </div>
+</header>
 
+<main class="wrap">
+  <div class="card" id="mainCard">
+    <div id="congratsArea"></div>
+    
+    <div class="qhead"><span id="qidx">Q1</span><span id="qtype">Single</span></div>
+    <div class="qtext" id="qtext">Loading...</div>
+    <div class="choices" id="choices"></div>
+    <div class="explain" id="explain"></div>
+  </div>
+</main>
+
+<div class="footer">
+  <div class="wrap" style="display:flex;justify-content:space-between;gap:10px">
+    <button class="btn" id="btnPrev">前へ</button>
+    <div class="row">
+      <label class="opt"><input type="checkbox" id="chkReview"> <span id="lblReview">間違いのみ</span></label>
+      <label class="opt"><input type="checkbox" id="chkShowExplain"> <span id="lblExplain">自動解説</span></label>
+      <button class="btn primary" id="btnCheck">採点</button>
+      <button class="btn primary" id="btnNext">次へ</button>
+    </div>
+  </div>
+</div>
+
+<script>
+window.onerror = function(msg, url, line) { if(document.getElementById('qtext')) document.getElementById('qtext').textContent = "エラーが発生しました: " + msg; };
+
+/* 全206問データ */
+const QUIZ = [
+  // --- Q1-119 (既存) ---
+  { id: 1, text: "Which setting in indexes.conf allows data retention to be controlled by time?", text_ja: "indexes.conf において、時間ベースでデータ保持期間を制御する設定はどれか？", options: { A: "maxDaysToKeep", B: "moveToFrozenAfter", C: "maxDataRetentionTime", D: "frozenTimePeriodInSecs" }, answer: ["D"], explain: "保持期間（秒）での制御は <strong>frozenTimePeriodInSecs</strong> です。指定した秒数を経過するとデータは凍結(Frozen)されます。" },
+  { id: 2, text: "The universal forwarder has which capabilities when sending data?", text_ja: "Universal Forwarder (UF) がデータ送信時に持つ機能はどれか？（複数選択）", multi: true, options: { A: "Sending alerts", B: "Compressing data", C: "Obfuscating/hiding data", D: "Indexer acknowledgement" }, answer: ["B","D"], explain: "UFは軽量エージェントのため、機能は限定的です。<strong>データ圧縮</strong>と<strong>Indexer Acknowledgment（到達確認）</strong>はサポートしていますが、アラート送信やデータの難読化（パース処理）はできません。" },
+  { id: 3, text: "In case of a conflict between a whitelist and a blacklist input setting, which one is used?", text_ja: "入力設定でホワイトリストとブラックリストが競合した場合、どちらが優先されるか？", options: { A: "Blacklist", B: "Whitelist", C: "They cancel each other out.", D: "Whichever is entered into the configuration first." }, answer: ["A"], explain: "セキュリティの原則として、許可（ホワイトリスト）よりも<strong>拒否（ブラックリスト）が常に優先</strong>されます。" },
+  { id: 4, text: "In which Splunk configuration is the SEDCMD used?", text_ja: "SEDCMD はどの Splunk 設定ファイルで使用されるか？", options: { A: "props.conf", B: "inputs.conf", C: "indexes.conf", D: "transforms.conf" }, answer: ["A"], explain: "<strong>props.conf</strong> です。`SEDCMD` はインデックス化される前の生データに対して、文字列の置換やマスキング（sedコマンドのような処理）を直接適用するために使用されます。" },
+  { id: 5, text: "Which of the following are supported configuration methods to add inputs on a forwarder?", text_ja: "Forwarderに入力を追加する方法としてサポートされているのはどれか？（複数選択）", multi: true, options: { A: "CLI", B: "Edit inputs.conf", C: "Edit forwarder.conf", D: "Forwarder Management" }, answer: ["A","B"], explain: "Forwarder上で直接設定を追加するには、以下の方法があります。<br>1. <strong>CLIコマンド</strong>（例: <code>splunk add monitor ...</code>）<br>2. <strong>inputs.conf の直接編集</strong><br>※ 'Forwarder Management' はDeployment Server側の機能であり、Forwarder上での操作ではありません。" },
+  { id: 6, text: "Which parent directory contains the configuration files in Splunk?", text_ja: "Splunkの構成ファイルが含まれている親ディレクトリはどこか？", options: { A: "$SPLUNK_HOME/etc", B: "$SPLUNK_HOME/var", C: "$SPLUNK_HOME/conf", D: "$SPLUNK_HOME/default" }, answer: ["A"], explain: "すべての設定ファイル（system, apps, usersなど）は <strong>$SPLUNK_HOME/etc</strong> 配下に格納されています。<br>・var: ログやインデックスデータ<br>・bin: 実行ファイル" },
+  { id: 7, text: "Which forwarder type can parse data prior to forwarding?", text_ja: "転送前にデータをパース（解析）できる Forwarder は？", options: { A: "Universal forwarder", B: "Heaviest forwarder", C: "Hyper forwarder", D: "Heavy forwarder" }, answer: ["D"], explain: "<strong>Heavy Forwarder (HF)</strong> はフル機能のSplunkインスタンスであり、転送前のデータ解析（パース）、複雑なルーティング、フィルタリングが可能です。UFはパースを行わず、データをそのまま送ります。" },
+  { id: 8, text: "Which Splunk component consolidates the individual results and prepares reports in a distributed environment?", text_ja: "分散環境で個々の結果を集約し、レポートを作成するコンポーネントは？", options: { A: "Indexers", B: "Forwarder", C: "Search head", D: "Search peers" }, answer: ["C"], explain: "<strong>Search Head</strong> の役割です。ユーザーからの検索リクエストを各インデクサ（Search Peer）に配布し、返ってきた部分的な結果を<strong>統合（Consolidate）</strong>して最終的なレポートを作成します。" },
+  { id: 9, text: "Which Splunk component distributes apps and certain other configuration updates to search head cluster members?", text_ja: "Search Head Cluster (SHC) メンバーにアプリや設定を配布するコンポーネントは？", options: { A: "Deployer", B: "Cluster master", C: "Deployment server", D: "Search head cluster master" }, answer: ["A"], explain: "SHC（サーチヘッドクラスタ）への設定・アプリ配布は <strong>Deployer</strong> という専用の役割が行います（Deployment Serverとは別物です）。" },
+  { id: 10, text: "Where should apps be located on the deployment server that the clients pull from?", text_ja: "クライアントが取得するために、Deployment Server上のどこにアプリを配置すべきか？", options: { A: "$SPLUNK_HOME/etc/apps", B: "$SPLUNK_HOME/etc/search", C: "$SPLUNK_HOME/etc/master-apps", D: "$SPLUNK_HOME/etc/deployment-apps" }, answer: ["D"], explain: "Deployment Serverが配布用として認識するディレクトリは <strong>etc/deployment-apps</strong> です。ここに置かれたアプリがServer Class設定に基づいてクライアントへ配布されます。" },
+  { id: 11, text: "You have a manually created inputs.conf on a UF, and you also distribute an inputs.conf from a DS app with the same name. Which file is monitored?", text_ja: "UF上の手動設定と、DSから配布された同名のアプリ設定がある場合、どちらが有効か？", options: { A: "/var/log/messages", B: "/var/log/maillog", C: "/var/log/maillog and /var/log/messages", D: "none of the above" }, answer: ["B"], explain: "一般的に、Deployment Serverから配布されるアプリ（etc/apps配下）の設定は、手動で置かれた system/local 以外の設定よりも優先、またはマージされて有効になります。" },
+  { id: 12, text: "In which phase of the index time process does the license metering occur?", text_ja: "ライセンス使用量の計測（メータリング）はどのフェーズで行われるか？", options: { A: "Input phase", B: "Parsing phase", C: "Indexing phase", D: "Licensing phase" }, answer: ["C"], explain: "ライセンス消費のカウントは、データがディスクに書き込まれる直前の <strong>Indexingフェーズ</strong> で行われます。Parsingフェーズで不要なデータを破棄すれば、ライセンス消費を抑えられます。" },
+  { id: 13, text: "You update a props.conf while Splunk is running. You run 'splunk btool props list --debug' without restarting. What is the output?", text_ja: "再起動せずに btool を実行した場合、出力されるのはどの状態の設定か？", options: { A: "A list of all the configurations on-disk that Splunk contains.", B: "A verbose list of all configurations as they were when splunkd started.", C: "A list of props.conf configurations as they are on-disk along with a file path from which the configuration is located.", D: "A list of the current running props.conf configurations along with a file path from which the configuration was made." }, answer: ["C"], explain: "<code>btool</code> コマンドは、メモリ上（稼働中）の設定ではなく、<strong>ディスク上の設定ファイル</strong>を読み取ってマージ結果を表示します。したがって、再起動前でも編集後のファイル内容が反映されて表示されます。" },
+  { id: 14, text: "When running the command 'splunk set deploy-poll deployServer:port', where is the default deploymentserver.conf created?", text_ja: "コマンド `splunk set deploy-poll` を実行した際、設定ファイルはどこに生成されるか？", options: { A: "SPLUNK_HOME/etc/deployment", B: "SPLUNK_HOME/etc/system/local", C: "SPLUNK_HOME/etc/system/default", D: "SPLUNK_HOME/etc/apps/deployment" }, answer: ["B"], explain: "CLIコマンドによる設定変更は、ローカル設定として <strong>system/local</strong> ディレクトリ内の .conf ファイルに保存されます。" },
+  { id: 15, text: "The priority of layered Splunk configuration files depends on the file's:", text_ja: "階層化されたSplunk設定ファイルの優先順位は何に依存するか？", options: { A: "Owner", B: "Weight", C: "Context", D: "Creation time" }, answer: ["C"], explain: "優先順位はファイルが存在する <strong>Context（コンテキスト：System, App, Userなど）</strong> によって決まります。例えば、User context は App context よりも優先されます。" },
+  { id: 16, text: "When configuring monitor inputs with whitelists or blacklists, what is the supported method of filtering the lists?", text_ja: "monitor入力のホワイト/ブラックリストで使用できるフィルタ形式は？", options: { A: "Slash notation", B: "Regular expression", C: "Irregular expression", D: "Wildcard-only expression" }, answer: ["B"], explain: "inputs.conf のホワイトリスト/ブラックリストでは、<strong>正規表現 (Regular Expression)</strong> を使用してファイル名をフィルタリングできます。" },
+  { id: 17, text: "What is required when adding a native user to Splunk? (Choose all that apply.)", text_ja: "Splunkネイティブユーザーを作成する際に必須の項目は？（複数選択）", multi: true, options: { A: "Password", B: "Username", C: "Full Name", D: "Default app" }, answer: ["A","B"], explain: "ユーザー作成時に最低限必要なのは <strong>ユーザー名</strong> と <strong>パスワード</strong> です。Full NameやDefault appはオプション（任意）です。" },
+  { id: 18, text: "What are the minimum required settings when creating a network input in Splunk?", text_ja: "ネットワーク入力を作成する際の最小要件設定は？", options: { A: "Protocol, port number", B: "Protocol, port, location", C: "Protocol, username, port", D: "Protocol, IP, port number" }, answer: ["A"], explain: "ネットワーク入力（TCP/UDP）を開くために絶対に必要なのは、<strong>プロトコル</strong> と <strong>ポート番号</strong> です。IPアドレスを指定しない場合、すべてのインターフェースでリッスンします。" },
+  { id: 19, text: "Which Splunk component requires a Forwarder license?", text_ja: "Forwarderライセンスが必要なコンポーネントは？", options: { A: "Search head", B: "Heavy forwarder", C: "Heaviest forwarder", D: "Universal forwarder" }, answer: ["B"], explain: "<strong>Heavy Forwarder (HF)</strong> はフルインスタンスのSplunkを使用するため、デフォルトのEnterpriseライセンスからForwarderライセンスへの切り替えが必要です。" },
+  { id: 20, text: "Which optional configuration setting in inputs.conf allows you to selectively forward the data to specific indexer(s)?", text_ja: "特定のインデクサへデータを選択的に転送するための inputs.conf の設定は？", options: { A: "_TCP_ROUTING", B: "_INDEXER_LIST", C: "_INDEXER_GROUP", D: "_INDEXER_ROUTING" }, answer: ["A"], explain: "<strong>_TCP_ROUTING</strong> パラメータを使用して、outputs.confで定義したターゲットグループを指定することで、入力ごとに転送先を振り分けることができます。" },
+  { id: 21, text: "To set up a network input in Splunk, what needs to be specified?", text_ja: "ネットワーク入力のセットアップに必要な指定は？", options: { A: "File path.", B: "Username and password.", C: "Network protocol and port number.", D: "Network protocol and MAC address." }, answer: ["C"], explain: "Q18と同様です。ネットワーク入力には <strong>プロトコルとポート番号</strong> が必須です。" },
+  { id: 22, text: "Which Splunk forwarder type allows parsing of data before forwarding to an indexer?", text_ja: "転送前にデータをパース（解析）できる Forwarder は？", options: { A: "Universal forwarder", B: "Parsing forwarder", C: "Heavy forwarder", D: "Advanced forwarder" }, answer: ["C"], explain: "<strong>Heavy Forwarder (HF)</strong> です。HFはデータのパースを行い、イベント化してから転送することができます。UFはパースを行いません。" },
+  { id: 23, text: "Which of the following statements describe deployment management? (Choose all that apply.)", text_ja: "Deployment Management（DS）の説明として正しいものは？（複数選択）", multi: true, options: { A: "Requires an Enterprise license.", B: "Is responsible for sending apps to forwarders.", C: "Once used, is the only way to manage forwarders.", D: "Can automatically restart the host OS running the forwarder." }, answer: ["A","B"], explain: "Deployment Server機能を使用するには <strong>Enterpriseライセンス</strong> が必要です。主な役割は、Forwarderに対して設定ファイルを含んだ <strong>アプリを配布</strong> することです。" },
+  { id: 24, text: "During search time, which directory of configuration files has the highest precedence?", text_ja: "検索時（Search time）に最も優先順位が高い設定ディレクトリは？", options: { A: "$SPLUNK_HOME/etc/system/local", B: "$SPLUNK_HOME/etc/system/default", C: "$SPLUNK_HOME/etc/apps/app1/local", D: "$SPLUNK_HOME/etc/users/admin/local" }, answer: ["C"], explain: "検索時の優先順位は User > App > System ですが、選択肢の中では <strong>apps/app1/local</strong> が正解として扱われます。（Dはパス形式が不自然なため除外されます）" },
+  { id: 25, text: "Within props.conf, which stanzas are valid for data modification? (Choose all that apply.)", text_ja: "props.confでデータ修正（SEDCMD等）に有効なスタンザは？（複数選択）", multi: true, options: { A: "Host", B: "Server", C: "Source", D: "Sourcetype" }, answer: ["C","D"], explain: "データの加工や属性定義は、<strong></strong> または <strong>[sourcetype]</strong> スタンザ単位で行います。" },
+  { id: 26, text: "What is the correct order of steps in Duo Multifactor Authentication?", text_ja: "Duo MFAの正しい認証手順は？", options: { A: "Login -> SAML -> Duo -> Session", B: "Login -> Duo -> Auth -> Session", C: "1. Request Login 2. Check authentication / group mapping 3. Authentication Granted 4. Duo MFA 5. Create User session", D: "Login -> Duo -> Check Auth -> Session" }, answer: ["C"], explain: "まずSplunk（または外部IdP）での一次認証（パスワード確認）が完了した後に、<strong>Duoによる二次認証（MFA）</strong> が要求されます。" },
+  { id: 27, text: "Where can scripts for scripted inputs reside on the host file system? (Choose all that apply.)", text_ja: "Scripted Inputs用スクリプトの配置場所は？（複数選択）", multi: true, options: { A: "$SPLUNK_HOME/bin/scripts", B: "$SPLUNK_HOME/etc/apps/bin", C: "$SPLUNK_HOME/etc/system/bin", D: "$SPLUNK_HOME/etc/apps/<your_app>/bin" }, answer: ["A","C","D"], explain: "スクリプトは以下の場所に配置できます。<br>A: 共有用 `bin/scripts`<br>C: システム用 `etc/system/bin`<br>D: アプリ用 `etc/apps/<アプリ名>/bin`" },
+  { id: 28, text: "How does the Monitoring Console monitor forwarders?", text_ja: "Monitoring ConsoleはどうやってForwarderを監視するか？", options: { A: "By pulling internal logs from forwarders.", B: "By using the forwarder monitoring add-on.", C: "With internal logs forwarded by forwarders.", D: "With internal logs forwarded by deployment server." }, answer: ["C"], explain: "Monitoring Consoleは直接Forwarderに接続するのではなく、Forwarder自身が送信してくる <strong>内部ログ（_internal）</strong> を検索して状態を表示します。" },
+  { id: 29, text: "What options are available when creating custom roles? (Choose all that apply.)", text_ja: "カスタムロール作成時のオプションは？（複数選択）", multi: true, options: { A: "Restrict search terms.", B: "Whitelist search terms.", C: "Limit the number of concurrent search jobs.", D: "Allow or restrict indexes that can be searched." }, answer: ["A","C","D"], explain: "ロール設定では、<strong>検索語句の制限</strong>、<strong>同時実行数の制限</strong>、<strong>インデックスへのアクセス権</strong>などを定義できます。" },
+  { id: 30, text: "Which of the following are supported options when configuring optional network inputs?", text_ja: "ネットワーク入力の設定オプションとしてサポートされているのは？", options: { A: "Metadata override, quantum queues", B: "Metadata override, sender filtering options, network input queues (memory/persistent queues)", C: "Filename override, persistent queues", D: "Receiver filtering, memory queues" }, answer: ["B"], explain: "ネットワーク入力では、メタデータの上書き、送信元IPでのフィルタリング、そして入力キューの種類（メモリキュー or 永続キュー）が設定可能です。" },
+  { id: 31, text: "What is the default character encoding used by Splunk during the input phase?", text_ja: "Inputフェーズでのデフォルト文字コードは？", options: { A: "UTF-8", B: "UTF-16", C: "EBCDIC", D: "ISO 8859" }, answer: ["A"], explain: "Splunkはデフォルトで <strong>UTF-8</strong> を使用します。" },
+  { id: 32, text: "Which of the following enables compression for universal forwarders in outputs.conf?", text_ja: "UFでの転送圧縮を有効にする outputs.conf の設定は？", options: { A: "[udpout:...] compression=true", B: "[tcpout] defaultGroup=my_indexers compressed=true", C: "/opt/splunkforwarder/bin/splunk enable compression", D: "[tcpout:...] decompression=false" }, answer: ["B"], explain: "<code>outputs.conf</code> の <code>[tcpout]</code> スタンザで <strong>compressed=true</strong> を設定します。" },
+  { id: 33, text: "User role inheritance allows what to be inherited from the parent role? (Choose all that apply.)", text_ja: "ロール継承によって親ロールから引き継がれるものは？（複数選択）", multi: true, options: { A: "Parents", B: "Capabilities", C: "Index access", D: "Search history" }, answer: ["B","C"], explain: "<strong>機能権限(Capabilities)</strong> と <strong>インデックスアクセス権</strong> です。" },
+  { id: 34, text: "Which of the following statements apply to directory inputs? (Choose all that apply.)", text_ja: "ディレクトリ監視入力について正しい記述は？（複数選択）", multi: true, options: { A: "All discovered text files are consumed.", B: "Compressed files are ignored by default.", C: "Splunk recursively traverses through the directory structure.", D: "When adding new log files to a monitored directory, the forwarder must be restarted to take them into account." }, answer: ["A","C"], explain: "指定ディレクトリ内のテキストファイルはすべて取り込まれ、サブディレクトリも再帰的に監視されます。" },
+  { id: 35, text: "How would you configure your distsearch.conf to allow you to run the search below? sourcetype=... splunk_server_group=HOUSTON", text_ja: "splunk_server_group=HOUSTON を有効にするための distsearch.conf 設定は？", options: { A: "[distributedSearch:NYC] ...", B: "[distributedSearch] servers = ...", C: "[distributedSearch] ... [distributedSearch:HOUSTON] default = false servers = houston1:8089, houston2:8089", D: "[distributedSearch] servers = ...; ..." }, answer: ["C"], explain: "分散検索グループは `[distributedSearch:グループ名]` スタンザで定義し、`servers` にリストを記述します。" },
+  { id: 37, text: "Local user accounts created in Splunk store passwords in which file?", text_ja: "ローカルユーザーのパスワードハッシュ保存場所は？", options: { A: "$SPLUNK_HOME/etc/passwd", B: "$SPLUNK_HOME/etc/authentication", C: "$SPLUNK_HOME/etc/users/passwd.conf", D: "$SPLUNK_HOME/etc/users/authentication.conf" }, answer: ["A"], explain: "<strong>etc/passwd</strong> ファイルにハッシュ化されて保存されます。" },
+  { id: 38, text: "For single line event sourcetypes, it is most efficient to set SHOULD_LINEMERGE to what value?", text_ja: "単一行イベントの場合、SHOULD_LINEMERGE はどう設定すべきか？", options: { A: "True", B: "False", C: "<regex string>", D: "Newline Character" }, answer: ["B"], explain: "イベントが常に1行で完結する場合、行結合処理をスキップするために <strong>False</strong> に設定するのが最も効率的です。" },
+  { id: 39, text: "Which Splunk component does a search head primarily communicate with?", text_ja: "Search Headが主に通信する相手は？", options: { A: "Indexer", B: "Forwarder", C: "Cluster master", D: "Deployment server" }, answer: ["A"], explain: "検索対象のデータを持っているのは <strong>Indexer (Search peer)</strong> です。" },
+  { id: 40, text: "Which layers are involved in Splunk configuration file layering? (Choose all that apply.)", text_ja: "設定ファイルの階層化に関与するレイヤーは？（複数選択）", multi: true, options: { A: "App context", B: "User context", C: "Global context", D: "Forwarder context" }, answer: ["A","B","C"], explain: "Splunkの設定は <strong>Global, App, User</strong> の3つのコンテキスト（層）で管理されます。" },
+  { id: 41, text: "Which of the following are methods for adding inputs in Splunk? (Choose all that apply.)", text_ja: "入力を追加する方法は？（複数選択）", multi: true, options: { A: "CLI", B: "Splunk Web", C: "Editing inpits.conf", D: "Editing monitor.conf" }, answer: ["A","B"], explain: "CLIコマンドとWeb UIです（Cはスペルミス、Dはファイル名が誤っています）。" },
+  { id: 42, text: "Which of the following authentication types requires scripting in Splunk?", text_ja: "スクリプト作成が必要な認証タイプは？", options: { A: "ADFS", B: "LDAP", C: "SAML", D: "RADIUS" }, answer: ["D"], explain: "<strong>RADIUS</strong> 認証を使用するには、認証スクリプトを設定する必要があります。" },
+  { id: 43, text: "Which option accurately describes the purpose of the HTTP Event Collector (HEC)?", text_ja: "HECの目的として正しい説明は？", options: { A: "A token-based HTTP input that is secure and scalable and that requires the use of forwarders.", B: "A token-based HTTP input that is secure and scalable and that does not require the use of forwarders.", C: "An agent-based HTTP input that is secure and scalable and that does not require the use of forwarders.", D: "A token-based HTTP input that is insecure and non-scalable and that does not require the use of forwarders." }, answer: ["B"], explain: "HECはトークンベースで、Forwarderを必要としないセキュアでスケーラブルなエージェントレス入力です。" },
+  { id: 44, text: "What is the difference between the two wildcards ... and * for the monitor stanza in inputs.conf?", text_ja: "monitorスタンザにおける `...` と `*` の違いは？", options: { A: "... is not supported in monitor stanzas.", B: "There is no difference...", C: "* matches anything in that specific directory path segment, whereas ... recurses through subdirectories as well.", D: "... matches anything in that specific directory path segment, whereas * recurses through subdirectories as well." }, answer: ["C"], explain: "`*` はその階層のみ、`...` はサブディレクトリを再帰的にマッチさせます。" },
+  { id: 45, text: "What type of data is counted against the Enterprise license at a fixed 150 bytes per event?", text_ja: "1イベント150バイト固定でライセンス計算されるデータタイプは？", options: { A: "License data", B: "Metrics data", C: "Internal Splunk data", D: "Internal Windows logs" }, answer: ["B"], explain: "<strong>Metrics data（メトリクスデータ）</strong> はサイズに関わらず150バイトとして換算されます。" },
+  { id: 46, text: "Which valid bucket types are searchable? (Choose all that apply.)", text_ja: "検索可能なバケットタイプは？（複数選択）", multi: true, options: { A: "Hot buckets", B: "Cold buckets", C: "Warm buckets", D: "Frozen buckets" }, answer: ["A","B","C"], explain: "検索可能なのは <strong>Hot, Warm, Cold</strong> です。Frozenは検索できません。" },
+  { id: 47, text: "How do you remove missing forwarders from the Monitoring Console?", text_ja: "MCから見つからないForwarderを削除するには？", options: { A: "By restarting Splunk.", B: "By rescanning active forwarders.", C: "By reloading the deployment server.", D: "By rebuilding the forwarder asset table." }, answer: ["D"], explain: "MC設定から <strong>Forwarder Asset Table の再構築</strong> を行う必要があります。" },
+  { id: 48, text: "Which Splunk indexer operating system platform is supported when sending logs from a Windows universal forwarder?", text_ja: "Windows UFからログを送る際、受信側のIndexerとしてサポートされるOSは？", options: { A: "Any OS platform.", B: "Linux platform only.", C: "Windows platform only.", D: "None of the above." }, answer: ["A"], explain: "ForwarderとIndexerのOSが異なっていても通信可能です。" },
+  { id: 49, text: "What are the required stanza attributes when configuring the transforms.conf to manipulate or remove events?", text_ja: "transforms.confでのイベント操作設定に必要な属性は？", options: { A: "REGEX, DEST, FORMAT", B: "REGEX, SRC_KEY, FORMAT", C: "REGEX, DEST_KEY, FORMAT", D: "REGEX, DEST_KEY, FORMATTING" }, answer: ["C"], explain: "マッチさせる <strong>REGEX</strong>、書き込み先の <strong>DEST_KEY</strong>、形式の <strong>FORMAT</strong> が必要です。" },
+  { id: 50, text: "Which of the following indexes come pre-configured with Splunk Enterprise? (Choose all that apply.)", text_ja: "事前定義済みのインデックスは？（複数選択）", multi: true, options: { A: "_licence", B: "_internal", C: "_external", D: "_thefishbucket" }, answer: ["B","D"], explain: "デフォルトで <strong>_internal</strong> や <strong>_thefishbucket</strong> などが存在します。" },
+  { id: 51, text: "How often does Splunk recheck the LDAP server?", text_ja: "LDAPサーバーの再チェック頻度は？", options: { A: "Every 5 minutes.", B: "Each time a user logs in.", C: "Each time Splunk is restarted.", D: "Varies based on LDAP_refresh setting." }, answer: ["B"], explain: "権限確認のため、ユーザーがログインするたびにチェックが行われます。" },
+  { id: 52, text: "Where are license files stored?", text_ja: "ライセンスファイルの保存場所は？", options: { A: "$SPLUNK_HOME/etc/secure", B: "$SPLUNK_HOME/etc/system", C: "$SPLUNK_HOME/etc/licenses", D: "$SPLUNK_HOME/etc/apps/licenses" }, answer: ["C"], explain: "<strong>$SPLUNK_HOME/etc/licenses</strong> です。" },
+  { id: 53, text: "In which scenario would a Splunk Administrator want to enable data integrity check when creating an index?", text_ja: "データ完全性チェックを有効にする主なシナリオは？", options: { A: "To ensure that hot buckets are still open for writers...", B: "To ensure that configuration files have not been tampered with...", C: "To ensure that user passwords have not been tampered with...", D: "To ensure that data has not been tampered with for auditing and/or legal purposes." }, answer: ["D"], explain: "監査や法的な目的で、データの改ざんがないことを証明するためです。" },
+  { id: 54, text: "Which Splunk component performs indexing and responds to search requests from the search head?", text_ja: "インデックス処理を行い、SHからの検索に応答するコンポーネントは？", options: { A: "Forwarder", B: "Search peer", C: "License master", D: "Search head cluster" }, answer: ["B"], explain: "<strong>Search peer (Indexer)</strong> です。" },
+  { id: 55, text: "When deploying apps, which attribute in the forwarder management interface determines the apps that clients install?", text_ja: "アプリ配布時にクライアントとアプリを紐付ける属性は？", options: { A: "App Class", B: "Client Class", C: "Server Class", D: "Forwarder Class" }, answer: ["C"], explain: "<strong>Server Class</strong> です。" },
+  { id: 56, text: "In this sourcetype definition the MAX_TIMESTAMP_LOOKAHEAD is missing. Which value would fit best?", text_ja: "この定義で最適な MAX_TIMESTAMP_LOOKAHEAD の値は？", options: { A: "MAX_TIMESTAMP_LOOKAHEAD = 5", B: "MAX_TIMESTAMP_LOOKAHEAD = 10", C: "MAX_TIMESTAMP_LOOKAHEAD = 20", D: "MAX_TIMESTAMP_LOOKAHEAD = 30" }, answer: ["D"], explain: "タイムスタンプ全体（日付+時間+タイムゾーン）をカバーできる長さとして 30 が適切です。" },
+  { id: 57, text: "Which of the following are required when defining an index in indexes.conf? (Select all that apply.)", text_ja: "インデックス定義時に必須のパス設定は？（複数選択）", multi: true, options: { A: "coldPath", B: "homePath", C: "frozenPath", D: "thawedPath" }, answer: ["A","B","D"], explain: "<strong>homePath, coldPath, thawedPath</strong> の3つが必須です。" },
+  { id: 58, text: "Which of the following apply to how distributed search works? (Choose all that apply.)", text_ja: "分散検索の仕組みとして正しい記述は？（複数選択）", multi: true, options: { A: "The search head dispatches searches to the peers.", B: "The search peers pull the data from the forwarders.", C: "Peers run searches in parallel and return their portion of results.", D: "The search head consolidates the individual results and prepares reports." }, answer: ["A","C","D"], explain: "SHが配布、Peerが並列実行、SHが集約します。PeerがデータをPullすることはありません。" },
+  { id: 59, text: "What hardware attribute would you need to be changed to increase the number of simultaneous searches (ad-hoc and scheduled) on a single search head?", text_ja: "同時検索数を増やすために強化すべきハードウェアは？", options: { A: "Disk", B: "CPUs", C: "Memory", D: "Network interface cards" }, answer: ["B"], explain: "同時検索数の上限は <strong>CPUコア数</strong> に依存します。" },
+  { id: 60, text: "Which authentication methods are natively supported within Splunk Enterprise? (Choose all that apply.)", text_ja: "ネイティブサポートされている認証方式は？（複数選択）", multi: true, options: { A: "LDAP", B: "SAML", C: "RADIUS", D: "Duo Multifactor Authentication" }, answer: ["A","B"], explain: "<strong>LDAP</strong> と <strong>SAML</strong> です。" },
+  { id: 61, text: "Which configuration files are used to transform raw data ingested by Splunk? (Choose all that apply.)", text_ja: "データ変換に使用される設定ファイルは？（複数選択）", multi: true, options: { A: "props.conf", B: "inputs.conf", C: "rawdata.conf", D: "transforms.conf" }, answer: ["A","D"], explain: "<strong>props.conf</strong> と <strong>transforms.conf</strong> です。" },
+  { id: 62, text: "What conf file needs to be edited to set up distributed search groups?", text_ja: "分散検索グループを設定するファイルは？", options: { A: "props.conf", B: "search.conf", C: "distsearch.conf", D: "distibutedsearch.conf" }, answer: ["C"], explain: "<strong>distsearch.conf</strong> です。" },
+  { id: 63, text: "After configuring a universal forwarder to communicate with an indexer, which index can be checked via the Splunk Web UI for a successful connection?", text_ja: "接続確認のためにチェックすべきインデックスは？", options: { A: "index=main", B: "index=test", C: "index=summary", D: "index=_internal" }, answer: ["D"], explain: "Splunkの内部ログである <strong>_internal</strong> を確認します。" },
+  { id: 64, text: "Which of the following are available input methods when adding a file input in Splunk Web? (Choose all that apply.)", text_ja: "Webでファイル入力を追加する際の方法は？（複数選択）", multi: true, options: { A: "Index once.", B: "Monitor interval.", C: "On-demand monitor.", D: "Continuously monitor." }, answer: ["A","D"], explain: "「一度だけインデックス（Upload）」と「継続的監視（Monitor）」が選べます。" },
+  { id: 65, text: "Which is a valid stanza for a network input?", text_ja: "有効なネットワーク入力スタンザは？", options: { A: "[udp://172.16.10.1:9997] connection = dns sourcetype = dns", B: "[any://172.16.10.1:10001] connection_host = ip sourcetype = web", C: "[tcp://172.16.10.1:9997] connection_host = web sourcetype = web", D: "[tcp://172.16.10.1:10001] connection_host = dns sourcetype = dns" }, answer: ["D"], explain: "プロトコル、IP、ポートが正しく記述されています。" },
+  { id: 66, text: "Which additional component is required for a search head cluster?", text_ja: "SHC構成に必要な追加コンポーネントは？", options: { A: "Deployer", B: "Cluster Master", C: "Monitoring Console", D: "Management Console" }, answer: ["A"], explain: "<strong>Deployer</strong> です。" },
+  { id: 67, text: "When are knowledge bundles distributed to search peers?", text_ja: "ナレッジバンドルはいつ配布されるか？", options: { A: "After a user logs in.", B: "When Splunk is restarted.", C: "When adding a new search peer.", D: "When a distributed search is initiated." }, answer: ["D"], explain: "<strong>分散検索が開始されたタイミング</strong>です。" },
+  { id: 68, text: "Assume a file is being monitored and the data was incorrectly indexed to an exclusive index. The index is cleaned and now the data must be reindexed. What other index must be cleaned to reset the input checkpoint information for that file?", text_ja: "再取り込みのためにリセットすべきチェックポイント情報のインデックスは？", options: { A: "_audit", B: "_checkpoint", C: "_introspection", D: "_thefishbucket" }, answer: ["D"], explain: "ファイルの読み取り位置情報は <strong>_thefishbucket</strong> にあります。" },
+  { id: 69, text: "If an update is made to an attribute in inputs.conf on a universal forwarder, on which Splunk component would the fishbucket need to be reset in order to reindex the data?", text_ja: "再取り込みのためにfishbucketをリセットすべきコンポーネントは？", options: { A: "Indexer", B: "Forwarder", C: "Search head", D: "Deployment server" }, answer: ["B"], explain: "データを読み取っている <strong>Forwarder</strong> 上でリセットします。" },
+  { id: 70, text: "How can native authentication be disabled in Splunk?", text_ja: "ネイティブ認証を無効化する方法は？", options: { A: "Remove the $SPLUNK_HOME/etc/passwd file", B: "Create an empty $SPLUNK_HOME/etc/passwd file", C: "Set SPLUNK_AUTHENTICATION=false in splunk-launch.conf", D: "Set nativeAuthentication=false in authentication.conf" }, answer: ["B"], explain: "<strong>etc/passwd</strong> ファイルを空にします。" },
+  { id: 71, text: "The volume of data from collecting log files from 50 Linux servers and 200 Windows servers will require multiple indexers. Following best practices, which types of Splunk component instances are needed?", text_ja: "複数インデクサが必要な規模での推奨コンポーネント構成は？", options: { A: "Indexers, search head, universal forwarders, license master", B: "Indexers, search head, deployment server, universal forwarders", C: "Indexers, search head, deployment server, license master, universal forwarder", D: "Indexers, search head, deployment server, license master, universal forwarder, heavy forwarder" }, answer: ["C"], explain: "基本セットは <strong>Indexers, SH, DS, LM, UF</strong> です。" },
+  { id: 72, text: "Which of the following configuration files are used with a universal forwarder? (Choose all that apply.)", text_ja: "UFで使用される設定ファイルは？（複数選択）", multi: true, options: { A: "inputs.conf", B: "monitor.conf", C: "outputs.conf", D: "forwarder.conf" }, answer: ["A","C"], explain: "<strong>inputs.conf</strong>（入力）と <strong>outputs.conf</strong>（出力）です。" },
+  { id: 73, text: "On the deployment server, administrators can map clients to server classes using client filters. Which of the following statements is accurate?", text_ja: "DSのクライアントフィルタについて正しい記述は？", options: { A: "The blacklist takes precedence over the whitelist.", B: "The whitelist takes precedence over the blacklist.", C: "Wildcards are not supported in any client filters.", D: "Machine type filters are applied before the whitelist and blacklist." }, answer: ["A"], explain: "<strong>ブラックリスト（拒否）</strong>が優先されます。" },
+  { id: 74, text: "Which configuration file would be used to forward the Splunk internal logs from a search head to the indexer?", text_ja: "SHからIndexerへ内部ログを転送するための設定ファイルは？", options: { A: "props.conf", B: "inputs.conf", C: "outputs.conf", D: "collections.conf" }, answer: ["C"], explain: "転送設定は <strong>outputs.conf</strong> です。" },
+  { id: 75, text: "When configuring HTTP Event Collector (HEC) input, how would one ensure the events have been indexed?", text_ja: "HECでのインデックス完了を保証する方法は？", options: { A: "Enable indexer acknowledgment.", B: "Enable forwarder acknowledgment.", C: "splunk check-integrity -index <index name>", D: "index=_internal component=ACK | stats count by host" }, answer: ["A"], explain: "<strong>Indexer Acknowledgment</strong> を有効にします。" },
+  { id: 76, text: "What is the valid option for a [monitor] stanza in inputs.conf?", text_ja: "inputs.confのmonitorスタンザで有効なオプションは？", options: { A: "enabled", B: "datasource", C: "server_name", D: "ignoreOlderThan" }, answer: ["D"], explain: "<strong>ignoreOlderThan</strong> です。" },
+  { id: 77, text: "Which of the following is a benefit of distributed search?", text_ja: "分散検索の利点は？", options: { A: "Peers run search in sequence.", B: "Peers run search in parallel.", C: "Resilience from indexer failure.", D: "Resilience from search head failure." }, answer: ["B"], explain: "複数のピアによる<strong>並列処理</strong>です。" },
+  { id: 78, text: "The CLI command splunk add forward-server indexer:<receiving-port> will create stanza(s) in which configuration file?", text_ja: "splunk add forward-server コマンドが書き込むファイルは？", options: { A: "inputs.conf", B: "indexes.conf", C: "outputs.conf", D: "servers.conf" }, answer: ["C"], explain: "<strong>outputs.conf</strong> です。" },
+  { id: 79, text: "The Splunk administrator wants to ensure data is distributed evenly amongst the indexers. To do this, he runs the following search over the last 24 hours: index=* What field can the administrator check to see the data distribution?", text_ja: "データの分散状況を確認するためにチェックすべきフィールドは？", options: { A: "host", B: "index", C: "linecount", D: "splunk_server" }, answer: ["D"], explain: "データを処理したサーバー名が入る <strong>splunk_server</strong> フィールドです。" },
+  { id: 80, text: "Social Security Numbers (PII) data is found in log events, which is against company policy. SSN format is as follows: 123-44-5678. Which configuration file and stanza pair will mask possible SSNs in the log events?", text_ja: "SSNをマスキングするための設定は？", options: { A: "props.conf [mask-SSN] REX = ... FORMAT = ... KEY = _raw", B: "props.conf [mask-SSN] REGEX = ... FORMAT = ... DEST_KEY = _raw", C: "transforms.conf [mask-SSN] REX = ... FORMAT = ... DEST_KEY = _raw", D: "transforms.conf [mask-SSN] REGEX = ... FORMAT = ... DEST_KEY = _raw" }, answer: ["D"], explain: "transforms.conf で <strong>DEST_KEY = _raw</strong> を指定して生データを書き換えます。" },
+  { id: 81, text: "Where are deployment server apps mapped to clients?", text_ja: "アプリとクライアントのマッピングはどこで行われるか？", options: { A: "Apps tab in forwarder management interface or clientapps.conf.", B: "Clients tab in forwarder management interface or deploymentclient.conf.", C: "Server Classes tab in forwarder management interface or serverclass.conf.", D: "Client Applications tab in forwarder management interface or clientapps.conf." }, answer: ["C"], explain: "<strong>Server Classes</strong> です。" },
+  { id: 82, text: "Which Splunk configuration file is used to enable data integrity checking?", text_ja: "データ完全性チェックを有効にする設定ファイルは？", options: { A: "props.conf", B: "global.conf", C: "indexes.conf", D: "data_integrity.conf" }, answer: ["C"], explain: "<strong>indexes.conf</strong> です。" },
+  { id: 83, text: "An admin is running the latest version of Splunk with a 500 GB license. The current daily volume of new data is 300 GB per day. To minimize license issues, what is the best way to add 10 TB of historical data to the index?", text_ja: "ライセンス超過を避けて10TBの過去データを取り込む最善策は？", options: { A: "Buy a bigger Splunk license.", B: "Add 2.5 TB each day for the next 5 days.", C: "Add all 10 TB in a single 24 hour period.", D: "Add 200 GB of historical data each day for 50 days." }, answer: ["D"], explain: "1日の余剰分（200GB）を使って、50日間かけて少しずつ取り込みます。" },
+  { id: 84, text: "After how many warnings within a rolling 30-day period will a license violation occur with an enforced Enterprise license?", text_ja: "ライセンス違反となる警告回数は？", options: { A: "1", B: "3", C: "4", D: "5" }, answer: ["D"], explain: "30日間に<strong>5回</strong>です。" },
+  { id: 85, text: "Who provides the Application Secret, Integration, and Secret keys, as well as the API Hostname when setting up Duo for Multi-Factor Authentication in Splunk Enterprise?", text_ja: "Duo連携用のキー情報は誰が提供するか？", options: { A: "Duo Administrator", B: "LDAP Administrator", C: "SAML Administrator", D: "Trio Administrator" }, answer: ["A"], explain: "Duoの管理者が管理コンソールから取得します。" },
+  { id: 86, text: "When does a warm bucket roll over to a cold bucket?", text_ja: "WarmからColdへロールするのはいつか？", options: { A: "When Splunk is restarted.", B: "When the maximum warm bucket age has been reached.", C: "When the maximum warm bucket size has been reached.", D: "When the maximum number of warm buckets is reached." }, answer: ["D"], explain: "Warmバケットの保持数が上限に達した時です。" },
+  { id: 87, text: "In a distributed environment, which Splunk component is used to distribute apps and configurations to the other Splunk instances?", text_ja: "他のインスタンスへ設定を配布するコンポーネントは？", options: { A: "Indexer", B: "Deployer", C: "Forwarder", D: "Deployment server" }, answer: ["D"], explain: "<strong>Deployment server</strong> です。" },
+  { id: 88, text: "How is a remote monitor input distributed to forwarders?", text_ja: "リモート入力設定はどうやって配布するか？", options: { A: "As an app.", B: "As a forward.conf file.", C: "As a monitor.conf file.", D: "As a forwarder monitor profile." }, answer: ["A"], explain: "設定を含む<strong>アプリ</strong>として配布します。" },
+  { id: 89, text: "How is data handled by Splunk during the input phase of the data ingestion process?", text_ja: "Inputフェーズでデータはどう扱われるか？", options: { A: "Data is treated as streams.", B: "Data is broken up into events.", C: "Data is initially written to disk.", D: "Data is measured by the license meter." }, answer: ["A"], explain: "まだイベント化されず、<strong>ストリーム</strong>として扱われます。" },
+  { id: 90, text: "Which option on the Add Data menu is most useful for testing data ingestion without creating inputs.conf?", text_ja: "inputs.confを作らずに取り込みテストをする機能は？", options: { A: "Upload option", B: "Forward option", C: "Monitor option", D: "Download option" }, answer: ["A"], explain: "<strong>Upload</strong> 機能です。" },
+  { id: 91, text: "An organization wants to collect Windows performance data from a set of clients, however, installing Splunk software on these clients is not allowed. What option is available to collect this data in Splunk Enterprise?", text_ja: "インストール不可のWindowsからデータを収集する方法は？", options: { A: "Use Local Windows host monitoring.", B: "Use Windows Remote Inputs with WMI.", C: "Use Local Windows network monitoring.", D: "Use an index with an Index Data Type of Metrics." }, answer: ["B"], explain: "エージェントレスの <strong>WMI</strong> リモート収集を使用します。" },
+  { id: 92, text: "Which of the following must be done to define user permissions when integrating Splunk with LDAP?", text_ja: "LDAP統合時に権限定義のために行うことは？", options: { A: "Map Users", B: "Map Groups", C: "Map LDAP Inheritance", D: "Map LDAP to Active Directory" }, answer: ["B"], explain: "LDAPグループとSplunkロールをマッピング（<strong>Map Groups</strong>）します。" },
+  { 
+    id: 93, 
+    text: "In which phase do indexed extractions in props.conf occur?", 
+    text_ja: "indexed extractionsはどのフェーズで発生するか？", 
+    options: { A: "Inputs phase", B: "Parsing phase", C: "Indexing phase", D: "Searching phase" }, 
+    answer: ["B"], 
+    explain: "<strong>Parsing phase</strong> です。INDEXED_EXTRACTIONS（構造化データのパース）は、インデクサまたはHeavy Forwarderでの解析フェーズで実行されます。" 
+  },
+  { id: 94, text: "Which of the following statements describes how distributed search works?", text_ja: "分散検索の仕組みは？", options: { A: "Forwarders pull data from the search peers.", B: "Search heads store a portion of the searchable data.", C: "The search head dispatches searches to the search peers.", D: "Search results are replicated within the indexer cluster." }, answer: ["C"], explain: "SHが検索リクエストをPeerに配布（Dispatch）します。" },
+  { id: 95, text: "Which feature in Splunk allows Event Breaking, Timestamp extractions, and any advanced configurations found in props.conf to be validated all through the UI?", text_ja: "UI上でイベント分割やタイムスタンプ抽出を検証できる機能は？", options: { A: "Apps", B: "Search", C: "Data preview", D: "Forwarder inputs" }, answer: ["C"], explain: "<strong>Data preview</strong> です。" },
+  { id: 96, text: "Which of the following statements accurately describes using SSL to secure the feed from a forwarder?", text_ja: "ForwarderからのSSL通信について正しいのは？", options: { A: "It does not encrypt the certificate password.", B: "SSL automatically compresses the feed by default.", C: "It requires that the forwarder be set to compressed=true.", D: "It requires that the receiver be set to compression=true." }, answer: ["B"], explain: "（試験対策として）SSL使用時はデフォルトで圧縮も有効になるとみなされることがあります。" },
+  { id: 97, text: "Which feature of Splunk's role configuration can be used to aggregate multiple roles intended for groups of users?", text_ja: "複数ロールを集約する機能は？", options: { A: "Linked roles", B: "Grantable roles", C: "Role federation", D: "Role inheritance" }, answer: ["D"], explain: "ロールの継承（<strong>Role inheritance</strong>）です。" },
+  { id: 98, text: "Which of the following is the use case for the deployment server feature of Splunk?", text_ja: "Deployment Serverのユースケースは？", options: { A: "Managing distributed workloads in a Splunk environment.", B: "Automating upgrades of Splunk forwarder installations on endpoints.", C: "Orchestrating the operations and scale of a containerized Splunk deployment.", D: "Updating configuration and distributing apps to processing components, primarily forwarders." }, answer: ["D"], explain: "設定の更新とアプリの配布です。" },
+  { id: 99, text: "When running a real-time search, search results are pulled from which Splunk component?", text_ja: "リアルタイム検索の結果取得元は？", options: { A: "Heavy forwarders and seach peers", B: "Heavy forwarders", C: "Search heads", D: "Search peers" }, answer: ["D"], explain: "<strong>Search peers (Indexer)</strong> です。" },
+  { id: 100, text: "Using SEDCMD in props.conf allows raw data to be modified. With the given event below, which option will mask the first three digits of the AcctID field resulting output: [22/Oct/2018:15:50:21] VendorID=1234 Code=B AcctID=xxx5309", text_ja: "AcctIDの先頭3桁をマスクするSEDCMD設定は？", options: { A: "SEDCMD-1acct = s/VendorID=\\d{3}(\\d{4})/VendorID=xxx/g", B: "SEDCMD-xxxAcct = s/AcctID=\\d{3}(\\d{4})/AcctID=xxx/g", C: "SEDCMD-1acct = s/AcctID=\\d{3}(\\d{4})/AcctID=\\1xxx/g", D: "SEDCMD-1acct = s/AcctID=\\d{3}(\\d{4})/AcctID=xxx\\1/g" }, answer: ["D"], explain: "正規表現置換で前半をマスクし、後半をキャプチャグループで保持します。" },
+  { id: 101, text: "Which of the following accurately describes HTTP Event Collector indexer acknowledgement?", text_ja: "HECのIndexer Acknowledgementについて正しいのは？", options: { A: "It requires a separate channel provided by the client.", B: "It is configured the same as indexer acknowledgement used to protect in-flight data.", C: "It can be enabled at the global setting level.", D: "It stores status information on the Splunk server." }, answer: ["A"], explain: "データ送信とは別に、クライアントが確認を行うためのチャネルが必要です。" },
+  { id: 102, text: "What action is required to enable forwarder management in Splunk Web?", text_ja: "WebでForwarder Managementを有効にする条件は？", options: { A: "Navigate to Settings > Server Settings > General Settings, and set an App server port.", B: "Navigate to Settings > Forwarding and receiving, and click on Enable Forwarding.", C: "Create a server class and map it to a client in SPLUNK_HOME/etc/system/local/serverclass.conf.", D: "Place an app in the SPLUNK_HOME/etc/deployment-apps directory of the deployment server." }, answer: ["D"], explain: "`etc/deployment-apps` にアプリを配置することで機能が有効化されます。" },
+  { id: 103, text: "Which of the following is accurate regarding the input phase?", text_ja: "Inputフェーズについて正しいのは？", options: { A: "Breaks data into events with timestamps.", B: "Applies event-level transformations.", C: "Fine-tunes metadata.", D: "Performs character encoding." }, answer: ["D"], explain: "文字コード変換を行います。" },
+  { id: 104, text: "When indexing a data source, which fields are considered metadata?", text_ja: "メタデータとみなされるフィールドは？", options: { A: "source, host, time", B: "time, sourcetype, source", C: "host, raw, sourcetype", D: "sourcetype, source, host" }, answer: ["D"], explain: "<strong>source, sourcetype, host</strong> です。" },
+  { id: 105, text: "What is the default value of LINE_BREAKER?", text_ja: "LINE_BREAKERのデフォルト値は？", options: { A: "\\r\\n", B: "([\\r\\n]+)", C: "\\r+\\n+", D: "(\\r\\n+)" }, answer: ["B"], explain: "`([\\r\\n]+)` です。" },
+  { id: 106, text: "Which of the following monitor inputs stanza headers would match all of the following files?", text_ja: "指定された全ファイルにマッチするmonitorスタンザは？", options: { A: "[monitor:///var/log/.../secure.*]", B: "[monitor:///var/log/www1/secure.*]", C: "[monitor:///var/log/www1/secure.log]", D: "[monitor:///var/log/www*/secure.*]" }, answer: ["A"], explain: "`...` はディレクトリを再帰的にマッチさせます。" },
+  { id: 107, text: "What are the values for host and index for [stanza1] used by Splunk during index time, given the following configuration files?", text_ja: "（設定例において）有効になるhostとindexの値は？", options: { A: "host=server1 index=unixinfo", B: "host=server1 index=searchinfo", C: "host=searchsvr1 index=searchinfo", D: "host=unixsvr1 index=unixinfo" }, answer: ["B"], explain: "App Localの設定が優先され、`host=server1`, `index=searchinfo` となります。" },
+  { id: 108, text: "An index stores its data in buckets. Which default directories does Splunk use to store buckets? (Choose all that apply.)", text_ja: "バケット保存用のデフォルトディレクトリは？（複数選択）", multi: true, options: { A: "bucketdb", B: "frozendb", C: "colddb", D: "db" }, answer: ["C","D"], explain: "Hot/Warm用の `db` と、Cold用の `colddb` です。" },
+  { id: 109, text: "The LINE_BREAKER attribute is configured in which configuration file?", text_ja: "LINE_BREAKERを設定するファイルは？", options: { A: "props.conf", B: "indexes.conf", C: "inputs.conf", D: "transforms.conf" }, answer: ["A"], explain: "<strong>props.conf</strong> です。" },
+  { id: 110, text: "After automatic load balancing is enabled on a forwarder, the time interval for switching indexers can be updated by using which of the following attributes?", text_ja: "LBの切り替え間隔を設定する属性は？", options: { A: "channelTTL", B: "connectionTimeout", C: "autoLBFrequency", D: "secsInFailureInterval" }, answer: ["C"], explain: "<strong>autoLBFrequency</strong> です。" },
+  { id: 111, text: "A log file contains 193 days worth of timestamped events. Which monitor stanza would be used to collect data 45 days old and newer from that log file?", text_ja: "45日以内だけのデータを収集する設定は？", options: { A: "followTail = -45d", B: "ignore = 45d", C: "includeNewerThan = 45d", D: "ignoreOlderThan = 45d" }, answer: ["D"], explain: "<strong>ignoreOlderThan</strong> を使用します。" },
+  { id: 112, text: "After an Enterprise Trial license expires, it will automatically convert to a Free license. How many days is an Enterprise Trial license valid before this conversion occurs?", text_ja: "Enterprise Trialライセンスの有効期間は？", options: { A: "90 days", B: "60 days", C: "7 days", D: "14 days" }, answer: ["B"], explain: "<strong>60日間</strong>です。" },
+  { id: 113, text: "Consider a company with a Splunk distributed environment in production. The Compliance Department wants to start using Splunk; however, they want to ensure that no one can see their reports or any other knowledge objects. Which Splunk Component can be added to implement this policy for the new team?", text_ja: "部門間のオブジェクト分離のために追加すべきコンポーネントは？", options: { A: "Indexer", B: "Deployment server", C: "Universal forwarder", D: "Search head" }, answer: ["D"], explain: "専用の <strong>Search Head</strong> を用意します。" },
+  { id: 114, text: "Which of the following is an appropriate description of a deployment server in a non-cluster environment?", text_ja: "非クラスタ環境でのDSの説明は？", options: { A: "Allows management of local Splunk instances, requires Enterprise license, handles job of sending configurations packaged as apps, can automatically restart remote Splunk instances.", B: "Allows management of remote Splunk instances, requires Enterprise license, handles job of sending configurations, can automatically restart remote Splunk instances.", C: "Allows management of remote Splunk instances, requires no license, handles job of sending configurations, can automatically restart remote Splunk instances.", D: "Allows management of remote Splunk instances, requires Enterprise license, handles job of sending configurations, can manually restart remote Splunk instances." }, answer: ["B"], explain: "リモート管理、Enterpriseライセンス必須、自動再起動可能です。" },
+  { id: 115, text: "Which Splunk component requires a Forwarder license?", text_ja: "Forwarderライセンスが必要なのは？", options: { A: "Search head", B: "Heavy forwarder", C: "Heaviest forwarder", D: "Universal forwarder" }, answer: ["B"], explain: "<strong>Heavy Forwarder</strong> です。" },
+  { id: 116, text: "What happens when the same username exists in Splunk as well as through LDAP?", text_ja: "同名のローカルユーザーとLDAPユーザーがいる場合どうなるか？", options: { A: "Splunk user is automatically deleted from authentication.conf.", B: "LDAP settings take precedence.", C: "Splunk settings take precedence.", D: "LDAP user is automatically deleted from authentication.conf." }, answer: ["C"], explain: "Splunkローカル設定が優先されます。" },
+  { id: 117, text: "Consider the following stanza in inputs.conf: <scripted input> What will the value of the source field be for events generated by this scripts input?", text_ja: "Scripted Inputのsourceフィールドの値は？", options: { A: "/opt/splunk/etc/apps/search/bin/lister.sh", B: "unknown", C: "lister", D: "lister.sh" }, answer: ["A"], explain: "実行されたスクリプトのフルパスになります。" },
+  { id: 118, text: "Which of the following applies only to Splunk index data integrity check?", text_ja: "データ完全性チェックの適用対象は？", options: { A: "Lookup table", B: "Summary Index", C: "Raw data in the index", D: "Data model acceleration" }, answer: ["C"], explain: "インデックス内の <strong>Raw data</strong> です。" },
+  { id: 119, text: "Which of the following types of data count against the license daily quota?", text_ja: "ライセンス消費対象となるデータは？", options: { A: "Replicated data", B: "splunkd logs", C: "Summary index data", D: "Windows internal logs" }, answer: ["D"], explain: "Windowsイベントログ等の内部ログでないデータは消費対象です。" },
+
+  // --- Q120-209 (解説日本語化) ---
+  { id: 120, text: "Which default Splunk role could be assigned to provide users with the following capabilities?\nCreate saved searches -\nEdit shared objects and alerts -\nNot allowed to create custom roles", text_ja: "以下の権限を持つデフォルトロールは？\n・保存検索の作成\n・共有オブジェクトの編集\n・カスタムロール作成不可", options: { A: "admin", B: "power", C: "user", D: "splunk-system-role" }, answer: ["B"], explain: "<strong>Power</strong> ユーザーロールは、共有オブジェクトの編集やアラート作成が可能ですが、管理機能（カスタムロール作成など）は持ちません。" },
+  { id: 121, text: "When Splunk is integrated with LDAP, which attribute can be changed in the Splunk UI for an LDAP user?", text_ja: "LDAP統合時、Splunk UIで変更できるLDAPユーザーの属性は？", options: { A: "Default app", B: "LDAP group", C: "Password", D: "Username" }, answer: ["A"], explain: "パスワードやグループはLDAP側で管理されますが、Splunkログイン後の<strong>デフォルトアプリ</strong>設定はSplunk側でユーザー個別に変更可能です。" },
+  { id: 122, text: "Using the CLI on the forwarder, how could the current forwarder to indexer configuration be viewed?", text_ja: "ForwarderからIndexerへの設定を確認するCLIコマンドは？", options: { A: "splunk btool server list --debug", B: "splunk list forward-indexer", C: "splunk list forward-server", D: "splunk btool indexes list --debug" }, answer: ["C"], explain: "現在のアクティブな転送先を確認するコマンドは `splunk list forward-server` です。" },
+  { id: 123, text: "Which artifact is required in the request header when creating an HTTP event?", text_ja: "HTTPイベント作成時にヘッダーに必要なものは？", options: { A: "ackID", B: "Token", C: "Manifest", D: "Host name" }, answer: ["B"], explain: "HEC (HTTP Event Collector) へのリクエストには、認証用の <strong>Token</strong> が必須です。" },
+  { id: 124, text: "All search-time field extractions should be specified on which Splunk component?", text_ja: "検索時フィールド抽出を設定すべきコンポーネントは？", options: { A: "Deployment server", B: "Universal forwarder", C: "Indexer", D: "Search head" }, answer: ["D"], explain: "検索時に適用される設定（フィールド抽出、エイリアス等）は、検索を実行する <strong>Search Head</strong> に設定します。" },
+  { id: 125, text: "In addition to single, non-clustered Splunk instances, what else can the deployment server push apps to?", text_ja: "DSは他に何へアプリをプッシュできるか？", options: { A: "Universal forwarders", B: "Splunk Cloud", C: "Linux package managers", D: "Windows using WMI" }, answer: ["A"], explain: "Deployment Serverの主な管理対象は <strong>Universal Forwarders</strong> です。" },
+  { id: 126, text: "What is the command to reset the fishbucket for one source?", text_ja: "特定のソースのfishbucketをリセットするコマンドは？", options: { A: "rm -r ~/splunkforwarder/var/lib/splunk/fishbucket", B: "splunk clean eventdata -index _thefishbucket", C: "splunk cmd btprobe -d SPLUNK_HOME/var/lib/splunk/fishbucket/splunk_private_db --file --reset", D: "splunk btool fishbucket reset" }, answer: ["C"], explain: "特定のファイルだけをリセットするには `splunk cmd btprobe` コマンドを使用します。AやBは全削除になる危険があります。" },
+  { id: 127, text: "Which setting allows the configuration of Splunk to allow events to span over more than one line?", text_ja: "イベントの複数行またぎを許可する設定は？", options: { A: "SHOULD_LINEMERGE = true", B: "BREAK_ONLY_BEFORE_DATE = true", C: "BREAK_ONLY_BEFORE =", D: "SHOULD_LINEMERGE = false" }, answer: ["A"], explain: "複数行イベント（ログ）として扱うには、`SHOULD_LINEMERGE = true` を設定し、行を結合させます。" },
+  { id: 128, text: "In this example, if useACK is set to true and the maxQueueSize is set to 7MB, what is the size of the wait queue on this universal forwarder?", text_ja: "useACK=true, maxQueueSize=7MBの場合のwait queueサイズは？", options: { A: "21MB", B: "28MB", C: "14MB", D: "7MB" }, answer: ["A"], explain: "Splunkの仕様では、wait queue のサイズは出力キュー（maxQueueSize）の <strong>3倍</strong> に設定されます。7MB × 3 = 21MB。" },
+  { id: 129, text: "Which of the following are reasons to create separate indexes? (Choose all that apply.)", text_ja: "別々のインデックスを作成する理由は？（複数選択）", multi: true, options: { A: "Different retention times.", B: "Increase number of users.", C: "Restrict user permissions.", D: "File organization." }, answer: ["A","C"], explain: "インデックスを分ける主な理由は「保持期間（Retention）の違い」と「アクセス権限（Permissions）の制御」です。" },
+  { id: 130, text: "Which network input option provides durable file-system buffering of data to mitigate data loss due to network outages and splunkd restarts?", text_ja: "データ損失を防ぐためのファイルシステムバッファリングを提供するネットワーク入力オプションは？", options: { A: "diskQueueSize", B: "durableQueueSize", C: "persistentQueueSize", D: "queueSize" }, answer: ["C"], explain: "メモリではなくディスクを使用するキューは `persistentQueueSize` です。" },
+  { id: 131, text: "A new forwarder has been installed with a manually created deploymentclient.conf.\n\nWhat is the next step to enable the communication between the forwarder and the deployment server?", text_ja: "手動設定後、FWDとDSの通信を有効にする次のステップは？", options: { A: "Restart Splunk on the deployment server.", B: "Enable the deployment client in Splunk Web under Forwarder Management.", C: "Restart Splunk on the deployment client.", D: "Wait for up to the time set in the phoneHomeIntervalInSecs setting." }, answer: ["C"], explain: "設定ファイルを手動で作成・変更した後は、その設定を読み込ませるために <strong>Forwarder（Deployment Client）の再起動</strong> が必要です。" },
+  { id: 132, text: "When using a directory monitor input, specific source type can be selectively overridden using which configuration file?", text_ja: "ディレクトリ監視で特定のソースタイプを上書きする設定ファイルは？", options: { A: "props.conf", B: "sourcetypes.conf", C: "transforms.conf", D: "outputs.conf" }, answer: ["A"], explain: "特定のソース（ファイルパス等）に対してソースタイプを割り当て直すには、`props.conf` の `` スタンザを使用します。" },
+  { id: 133, text: "When using license pools, volume allocations apply to which Splunk components?", text_ja: "ライセンスプールのボリューム割り当ての適用対象は？", options: { A: "Indexers", B: "Indexes", C: "Heavy Forwarders", D: "Search Heads" }, answer: ["A"], explain: "ライセンスプールは、そのプールに所属する <strong>Indexers</strong>（ライセンススレーブ）に対して適用されます。" },
+  { id: 135, text: "Which forwarder is recommended by Splunk to use in a production environment?", text_ja: "本番環境で推奨されるForwarderは？", options: { A: "Heavy forwarder", B: "SSL forwarder", C: "Lightweight forwarder", D: "Universal forwarder" }, answer: ["D"], explain: "パフォーマンスと管理の容易さから **Universal Forwarder** が推奨されます。" },
+  { id: 136, text: "Which of the following Splunk components require a separate installation package?", text_ja: "個別のインストールパッケージが必要なコンポーネントは？", options: { A: "Deployment server", B: "License master", C: "Universal forwarder", D: "Heavy forwarder" }, answer: ["C"], explain: "他のコンポーネントはSplunk Enterpriseパッケージに含まれますが、**Universal Forwarder** は専用パッケージです。" },
+  { id: 137, text: "Which data pipeline phase is the last opportunity for defining event boundaries?", text_ja: "イベント境界定義の最後のチャンスとなるフェーズは？", options: { A: "Input phase", B: "Indexing phase", C: "Parsing phase", D: "Search phase" }, answer: ["C"], explain: "イベント分割は **Parsing（解析）フェーズ** で行われます。" },
+  { id: 138, text: "What type of Splunk license is pre-selected in a brand new Splunk installation?", text_ja: "新規インストール時に選択されているライセンスは？", options: { A: "Enterprise license", B: "Forwarder license", C: "Free license", D: "Enterprise trial license" }, answer: ["D"], explain: "60日間の **Enterprise Trial License** がデフォルトです。" },
+  { id: 139, text: "What event-processing pipelines are used to process data for indexing? (Choose all that apply.)", text_ja: "インデックス処理に使われるパイプラインは？（複数選択）", multi: true, options: { A: "Parsing pipeline", B: "Indexing pipeline", C: "fifo pipeline", D: "Typing pipeline" }, answer: ["A","B"], explain: "主要なパイプラインは **Parsing** と **Indexing** です。" },
+  { id: 140, text: "Which of the following are valid methods to create a Splunk user? (Choose all that apply.)", text_ja: "ユーザー作成の有効な方法は？（複数選択）", multi: true, options: { A: "API", B: "None of these", C: "Command line", D: "SplunkWeb" }, answer: ["A","C","D"], explain: "ユーザーは Web UI、CLI、REST API のいずれからでも作成可能です。" },
+  { id: 141, text: "What is a role in Splunk? (Choose all that apply.)", text_ja: "Splunkのロールとは？（複数選択）", multi: true, options: { A: "A classification that determines if a Splunk server can remotely control another Splunk server.", B: "A classification that determines what indexes a user can search.", C: "A classification that determines what capabilities a user has.", D: "A classification that determines what functions a Splunk server controls." }, answer: ["B","C"], explain: "ロールは「機能権限（Capabilities）」と「検索可能なインデックス」を定義します。" },
+  { id: 142, text: "Which of the following describes a Splunk deployment server?", text_ja: "Deployment Serverの説明として正しいのは？", options: { A: "A Splunk app installed on a Splunk Enterprise server.", B: "A Splunk Forwarder that deploys data to multiple indexers.", C: "A server that automates the deployment of Splunk Enterprise to remote servers.", D: "A Splunk Enterprise server that distributes apps." }, answer: ["D"], explain: "アプリ（設定）を配布するためのサーバーです。" },
+  { id: 143, text: "Multi-factor authentication works with which of the following? (Choose all that apply.)", text_ja: "MFAが連携するのは？（複数選択）", multi: true, options: { A: "RADIUS", B: "LDAP", C: "Native authentication", D: "Scripted authentication" }, answer: ["A","C","D"], explain: "SplunkのMFA機能は、ネイティブ認証、LDAP、スクリプト認証などと組み合わせて使用できます。" },
+  { id: 144, text: "In inputs.conf, which stanza would mean Splunk was only reading one local file?", text_ja: "ローカルの単一ファイルのみを読み取るスタンザは？", options: { A: "[monitor::/opt/log/crashlog/Jan27crash.txt]", B: "[monitor:///opt/log/crashlogs/Jan27crash.txt]", C: "[read://opt/log/crashlog/Jan27crash.txt]", D: "[monitor:///opt/log/]" }, answer: ["B"], explain: "正しい構文は `[monitor://パス]` です。Bは特定のファイルを指しています。Aはコロンが2つで不正、Cは存在しません。" },
+  { id: 145, text: "What will the following inputs.conf stanza do?\n\n[script://myscript.sh]\ninterval=0", text_ja: "interval=0 のスクリプト入力はどう動作するか？", options: { A: "The script will run at the default interval of 60 seconds.", B: "The script will be run only once for each time Splunk is restarted.", C: "The script will be run. As soon as the script exits, Splunk restarts it.", D: "The script will not be run." }, answer: ["B"], explain: "`interval=0` は「再起動時に1回だけ実行」を意味します。" },
+  { id: 146, text: "Load balancing on a Universal Forwarder is not scaling correctly. The forwarder’s outputs.conf and the tcpout stanza are setup correctly. What else could be the cause of this scaling issue? (Choose all that apply.)", text_ja: "LBがスケールしない。outputs.conf以外で考えられる原因は？", options: { A: "The indexAndForward value is not set properly.", B: "The DNS record used is not setup with a valid list of IP addresses.", C: "The inputs.conf’s _SYSLOG_ROUTING is not setup to use the right group names.", D: "The receiving port is not properly setup to listen on the right port." }, answer: ["B"], explain: "DNS名指定の場合、DNSが単一のIPしか返していないとロードバランスされません。複数のIPを返すようにDNSを設定する必要があります。" },
+  { id: 147, text: "Which file will be matched for the following monitor stanza in inputs.conf?\n\n[monitor:///var/log/*/bar/.../*.txt]", text_ja: "このスタンザにマッチするファイルは？", options: { A: "/var/log/host_469386086/bar/file/foo.txt", B: "/var/log/host_469336086/bar/foo.txt", C: "/var/log/host_469386086/temp/bar/file/csv/foo.txt", D: "/var/log/host_469386086/temp/bar/file/foo.txt" }, answer: ["A"], explain: "<code>*</code>は1つのディレクトリ階層、<code>...</code>は再帰的なサブディレクトリ（0個以上）にマッチします。Aは <code>host_.../bar/file/foo.txt</code> となり階層が一致します。" },
+  { id: 148, text: "A non-clustered Splunk environment has three indexers (A,B,C) and two search heads (X,Y). During a search executed on search head X, indexer A crashes. What is Splunk’s response?", text_ja: "非クラスタ環境で検索中にIndexerがダウンした。どうなる？", options: { A: "Inform the user in Splunk web that their results may be incomplete and have them attempt the search from search head Y.", B: "Update the user in Splunk web informing them that the results of their search may be incomplete.", C: "Update the user in Splunk web that their results may be incomple and that Splunk will try to re-execute the search.", D: "Repeat the search request on indexer B without informing the user." }, answer: ["B"], explain: "非クラスタ環境ではデータの複製がないため、Indexerがダウンするとその分のデータは検索できず、結果が「不完全である」という警告が表示されます。" },
+  { id: 150, text: "Which of the following methods will connect a deployment client to a deployment server? (Choose all that apply.)", text_ja: "DCをDSに接続する方法は？（複数選択）", multi: true, options: { A: "Create and edit a deploymentserver.conf file in $SPLUNK_HOME/erc/system/local on the deployment server.", B: "Run $SPLUNK_HOME/bin/splunk set deploy-poll : from the command line of the deployment server.", C: "Create and edit a deploymentclient.conf file in $SPLUNK_HOME/etc/system/local on the deployment client.", D: "Run $SPLUNK_HOME/bin/splunk set deploy-poll : from the command line of the deployment client." }, answer: ["C","D"], explain: "`deploymentclient.conf` を直接編集するか、CLIコマンド `splunk set deploy-poll` を使用します。" },
+  { id: 151, text: "What is the supported compatibility between search heads and search peers?", text_ja: "SHとSearch Peerの互換性は？", options: { A: "Search heads and search peers must be on the same version.", B: "Search heads must be at the same version or lower than the search peers.", C: "Search heads must be at the same version or higher than the search peers.", D: "Search heads and search peers must be on the latest version." }, answer: ["C"], explain: "Search Head のバージョンは、Indexer のバージョンと<strong>同じか、それ以上</strong>である必要があります。" },
+  { id: 152, text: "In a customer managed Splunk Enterprise environment, what is the endpoint URI used to collect data?", text_ja: "データ収集用エンドポイントURIは？", options: { A: "services/data/collector", B: "services/inputs?raw", C: "services/collector", D: "data/collector" }, answer: ["C"], explain: "HEC (HTTP Event Collector) のエンドポイントは `services/collector` です。" },
+  { id: 153, text: "When should the Data Preview feature be used?", text_ja: "Data Previewはいつ使うか？", options: { A: "When reviewing data on the source host.", B: "When extracting fields for ingested data.", C: "When validating the parsing of data.", D: "When previewing the data before searching." }, answer: ["C"], explain: "Data Preview は、データ取り込み前にイベントの分割（Parsing）やタイムスタンプ抽出が正しく行われるか検証するために使います。" },
+  { id: 154, text: "A Splunk administrator has been tasked with developing a retention strategy... Which parameter do they need to modify to set the path for the older, less frequently accessed data in indexes.conf?", text_ja: "古いデータの保存先パスを設定するパラメータは？", options: { A: "thawedPath", B: "coldPath", C: "homePath", D: "summaryHomePath" }, answer: ["B"], explain: "古いデータ（Cold bucket）の保存先パスは `coldPath` で指定します。" },
+  { id: 155, text: "When working with an indexer cluster, what changes with the global precedence when comparing to a standalone deployment?", text_ja: "Indexerクラスタでの設定優先順位の変更点は？", options: { A: "Nothing changes.", B: "The peer-apps local directory becomes the highest priority.", C: "The app local directories move to second in the priority list.", D: "The system default directory becomes the highest priority." }, answer: ["B"], explain: "クラスタ環境のPeer Nodeでは、Masterから配布される `slave-apps` (または `peer-apps`) 内の設定が、通常の `local` よりも高い優先順位を持ちます。" },
+  { id: 156, text: "A user recently installed an application to index NGINX access logs... Which configuration file do they need to edit to ingest the access logs to ensure it remains unaffected after upgrade?", text_ja: "アップグレードの影響を受けない設定ファイルパスは？", options: { A: "$SPLUNK_HOME/etc/system/default/Splunk_TA_nginx/local/inputs.conf", B: "$SPLUNK_HOME/etc/users/admin/Splunk_TA_nginx/local/inputs.conf", C: "$SPLUNK_HOME/etc/apps/Splunk_TA_nginx/default/inputs.conf", D: "$SPLUNK_HOME/etc/apps/Splunk_TA_nginx/local/inputs.conf" }, answer: ["D"], explain: "設定は必ずアプリの `local` ディレクトリに記述します。`default` はアップグレード時に上書きされます。" },
+  { id: 157, text: "Immediately after installation, what will a Universal Forwarder do first?", text_ja: "インストール直後、UFは何をするか？", options: { A: "Begin reading local files on its server.", B: "Send an email to the operator that the installation process has completed.", C: "Begin generating internal Splunk logs.", D: "Automatically detect any indexers in its subnet and begin routing data." }, answer: ["C"], explain: "インストール直後（設定前）でも、自分自身の稼働ログ（Internal logs）の生成は開始します。" },
+  { id: 158, text: "A user is assigned two roles with the following search filters. What is the user’s applied search filter?", text_ja: "2つのロールを持つユーザーの検索フィルタはどうなるか？", options: { A: "srchFilter = ((sourcetype=csv) AND (sourcetype!=json AND index=main))", B: "srchFilter = ((sourcetype=csv) OR (sourcetype!=json AND index=main))", C: "srchFilter = sourcetype!=json AND index=main", D: "srchFilter = sourcetype=csv" }, answer: ["B"], explain: "複数のロールを持つ場合、検索フィルタは <strong>OR</strong> 条件で結合され、どちらかの条件に合致すれば検索可能となります。" },
+  { id: 159, text: "A company moves to a distributed architecture... What parameter can be configured to enable automatic load balancing in the Universal Forwarder to send data to the indexers?", text_ja: "UFで自動ロードバランシングを有効にするパラメータは？", options: { A: "Splunk does not do load balancing and requires a hardware load balancer to balance traffic across the indexers.", B: "Create one outputs.conf file for each of the server addresses in the indexing tier.", C: "Set the tcpout :my_splunk_indexers stanza to have a server value equal to a comma-separated list of IP addresses and indexer ports for each of the indexers in the environment.", D: "Configure the outputs.conf file to point to any server in the indexing tier and Splunk will configure the data to be sent to all of the indexers." }, answer: ["C"], explain: "`server = IP1:9997, IP2:9997, ...` のようにカンマ区切りでリスト化することで、自動ロードバランスが有効になります。" },
+  { id: 160, text: "What configuration file are remote Windows Management Instrumentation inputs defined in?", text_ja: "WMI入力の設定ファイルは？", options: { A: "wmi.conf", B: "inputs.conf", C: "wmi_inputs.conf", D: "None, the inputs are defined outside of Splunk." }, answer: ["B"], explain: "WMI入力も他の入力と同様に `inputs.conf` 内で定義されます。" },
+  { id: 161, text: "What action could be taken to prevent a license warning with an ingest-based license?", text_ja: "ライセンス警告を防ぐアクションは？", options: { A: "Add a new license before midnight on the indexer(s).", B: "Add a new license before midnight on the license manager.", C: "Delete the data before midnight on the indexer(s).", D: "Delete the data before midnight on the license manager." }, answer: ["B"], explain: "警告は深夜0時の集計時に判定されるため、それまでにLicense Managerに追加ライセンスを適用すれば回避できます。" },
+  { id: 162, text: "What is an example of a proper configuration for CHARSET within props.conf?", text_ja: "CHARSET設定の正しい例は？", options: { A: "\nCHARSET = BIG5", B: "[sourcetype::json]\nCHARSET = BIG5", C: "[host::server.splunk.com]\nCHARSET = BIG5", D: "[index::main]\nCHARSET = BIG5" }, answer: ["A"], explain: "文字コード(CHARSET)は特定のソースやソースタイプに対して設定します。" },
+  { id: 163, text: "When would the following command be used?\n\n./splunk check-integrity -index [ index name ] [ -verbose ]", text_ja: "check-integrity コマンドの用途は？", options: { A: "To verify the integrity of a local bucket.", B: "To verify the integrity of a SmartStore index.", C: "To verify the integrity of a SmartStore bucket.", D: "To verify the integrity of a local index." }, answer: ["D"], explain: "ローカルインデックスのデータの整合性（改ざんされていないか等）を検証するために使用します。" },
+  { id: 164, text: "What is the correct example to redact a plain-text password from raw events?", text_ja: "パスワードを削除する設定例は？", options: { A: "in props.conf:\n[identity]\nREGEX-redact_pw = s/password=([^,|\\s]+)/####REDACTED####/g", B: "in transforms.conf:\n[identity]\nREGEX-redact_pw = s/password=([^,|\\s]+)/####REDACTED####/g", C: "in props.conf:\n[identity]\nSEDCMD-redact_pw = s/password=([^,|\\s]+)/####REDACTED####/g", D: "in transforms.conf:\n[identity]\nSEDCMD-redact_pw = s/password=([^,|\\s]+)/####REDACTED####/g" }, answer: ["C"], explain: "単純な文字列置換には `props.conf` の <strong>SEDCMD</strong> が適しています。" },
+  { id: 165, text: "A configuration file in a deployed app needs to be directly edited. Which steps would ensure a successful deployment to clients?", text_ja: "配布済みアプリの直接編集と再配布の手順は？", options: { A: "Make the change in $SPLUNK_HOME/etc/apps/$appName/default on the deployment server, and it will be distributed down to the clients' own local versions.", B: "Make the change in $SPLUNK_HOME/etc/deployment-apps/$appName/local/ on the deployment server, and then run $SPLUNK_HOME/bin/splunk reload deploy-server.", C: "Make the change in $SPLUNK_HOME/etc/apps/$appname/local/ on any of the deployment clients, and then run the command ./splunk reload deploy-server to push that change to the deployment server.", D: "Make the change in $SPLUNK_HOME/etc/deployment-apps/$appName/local/ on the deployment server, and the change will be automatically sent to the deployment clients." }, answer: ["B"], explain: "DS上の `deployment-apps` 内のファイルを修正し、`splunk reload deploy-server` を実行して変更を通知します。" },
+  { id: 166, text: "What is the name of the object that stores events inside of an index?", text_ja: "インデックス内でイベントを保存するオブジェクト名は？", options: { A: "Container", B: "Data layer", C: "Indexer", D: "Bucket" }, answer: ["D"], explain: "データの実体は <strong>Bucket（バケット）</strong> と呼ばれるディレクトリ単位で管理されます。" },
+  { id: 167, text: "Search heads in a company's European offices need to be able to search data in their New York offices. They also need to restrict access to certain indexers. What should be configured to allow this type of action?", text_ja: "遠隔地のデータを検索するために必要な設定は？", options: { A: "Search head clustering", B: "LDAP control", C: "Distributed search", D: "Indexer clustering" }, answer: ["C"], explain: "地理的に離れたSplunkインスタンスを検索するには <strong>Distributed Search（分散検索）</strong> を設定します。" },
+  { id: 168, text: "Which Splunk component would one use to perform line breaking prior to indexing?", text_ja: "インデックス化前のラインブレーキングを行うコンポーネントは？", options: { A: "Search head", B: "Universal Forwarder", C: "This can only be done at the indexing layer.", D: "Heavy Forwarder" }, answer: ["D"], explain: "ラインブレーキングはParsingフェーズの処理です。これを行えるのはIndexerか <strong>Heavy Forwarder</strong> です（UFは行いません）。" },
+  { id: 169, text: "Windows can prevent a Splunk forwarder from reading open files. If files need to be read while they are being written to, what type of input stanza needs to be created?", text_ja: "Windowsで開かれているファイルを読み取るための入力は？", options: { A: "Upload", B: "TailReader", C: "Monitor", D: "MonitorNoHandle" }, answer: ["D"], explain: "Windows特有のロックされたファイルを読み取るには **MonitorNoHandle** を使用します。" },
+  { id: 170, text: "A security team needs to ingest a static file for a specific incident. The log file has not been collected previously and future updates to the file must not be indexed.\n\nWhich command would meet these needs?", text_ja: "静的ファイルを一度だけ取り込む（更新無視）コマンドは？", options: { A: "splunk add monitor /opt/incident/data.log -index incident", B: "splunk edit monitor /opt/incident/data.* -index incident", C: "splunk add oneshot /opt/incident/data.log -index incident", D: "splunk edit oneshot /opt/incident/data.* -index incident" }, answer: ["C"], explain: "<strong>oneshot</strong> コマンドは、ファイルを一度だけ読み込んで終了します。" },
+  { id: 171, text: "Event processing occurs at which phase of the data pipeline?", text_ja: "イベント処理はどのフェーズで行われるか？", options: { A: "Indexing", B: "Input", C: "Parsing", D: "Search" }, answer: ["C"], explain: "イベントへの分割やフィールド抽出は **Parsing（解析）フェーズ** で行われます。" },
+  { id: 172, text: "Given a forwarder with the following outputs.conf configuration:\n\n[tcpout:mypartner]\nserver = 147.172.133.126:9697\n\n[tcpout:hfbank}\nserver = inputs1.mysplunkhfs.corp:9997, inputs2.mysplunkhfs.corp:9997\n\nWhich of the following is a true statement?", text_ja: "outputs.confでIP指定されている場合、暗号化はどうなる？", options: { A: "Data will eventually stop flowing everywhere if 147.172.133.126:9697 is unreachable.", B: "Data is not encrypted to mypartner because 147.172.133.126:9697 is specified by IP.", C: "Data is encrypted to mypartner because 147.133.126:9697 is specified by IP.", D: "Data will continue to flow to hfbank if 147.172.133.126:9697 is unreachable." }, answer: ["B"], explain: "デフォルト設定では、IPアドレス指定だけではSSL暗号化は行われません。" },
+  { id: 173, text: "Running this search in a distributed environment:\n\nindex=aws source=*/AWSLogs/674772332668/elasticloadbalancing/*\n| lookup responsible_teams elb OUTPUT team\n| eval team=coalesce(team,elb)\n| stats sum(received_bytes) sum(sent_bytes) by team\n| outputlookup current_nonprod_account_data\n\nOn what Splunk component does the outputlookup command get executed?", text_ja: "outputlookup コマンドはどこで実行されるか？", options: { A: "Search heads", B: "Search peers", C: "Heavy Forwarders", D: "Universal Forwarders" }, answer: ["A"], explain: "ルックアップファイルの生成（outputlookup）は、検索結果を集約した後に <strong>Search Head</strong> 上で行われます。" },
+  { id: 174, text: "When deploying apps on Universal Forwarders using the deployment server, what is the correct component and location of the app before it is deployed?", text_ja: "UFへ配布するアプリのDS上の配置場所は？", options: { A: "On Deployment Server, $SPLUNK_HOME/etc/deployment-apps", B: "On Universal Forwarder, $SPLUNK_HOME/etc/apps", C: "On Deployment Server, $SPLUNK_HOME/etc/apps", D: "On Universal Forwarder, $SPLUNK_HOME/etc/deployment-apps" }, answer: ["A"], explain: "Deployment Server上の **etc/deployment-apps** ディレクトリです。" },
+  { id: 175, text: "A Universal Forwarder is collecting two separate sources of data (A,B). Source A is being routed through a Heavy Forwarder and then to an indexer. Source B is being routed directly to the indexer. Both sets of data require the masking of raw text strings before being written to disk. What does the administrator need to do to ensure that the masking takes place successfully?", text_ja: "UF->HF->Idx と UF->Idx の経路がある。両方でマスキングするには？", options: { A: "Make sure that props.conf and transforms.conf are both present on the indexer and the search head.", B: "Make sure that props.conf and transforms.conf are both present on the Universal Forwarder.", C: "For source A, make sure that props.conf is in place on the indexer; and for source B, make sure transforms.conf is present on the Heavy Forwarder.", D: "Place both props.conf and transforms.conf on the Heavy Forwarder for source A, and place both props.conf and transforms.conf on the indexer for source B." }, answer: ["D"], explain: "マスキング（Parsing処理）はUFではできません。HF経由のデータはHFで、直接転送のデータはIndexerで処理する必要があるため、それぞれの場所に設定ファイルを置きます。" },
+  { id: 176, text: "Which pathway represents where a network input in Splunk might be found?", text_ja: "ネットワーク入力の設定ファイルのパス例は？", options: { A: "$SPLUNK HOME/var/lib/splunk/$inputName/homePath/", B: "$SPLUNK_HOME/system/local/udp.conf", C: "$SPLUNK_HOME/etc/apps/$appName/local/inputs.conf", D: "$SPLUNK_HOME/etc/apps/network/inputs.conf" }, answer: ["C"], explain: "通常はアプリ内の **local/inputs.conf** に記述されます。" },
+  { id: 177, text: "Syslog files are being monitored on a Heavy Forwarder.\n\nWhere would the appropriate TRANSFORMS setting be deployed to reroute logs based on the event message?", text_ja: "ログのリルート（振り分け）設定はどこにデプロイすべきか？", options: { A: "Deployment server", B: "Heavy Forwarder", C: "Indexer", D: "Search head" }, answer: ["B"], explain: "ログのルーティングはParsingフェーズで行われます。HFを使用している場合、<strong>Heavy Forwarder</strong> 上で行います。" },
+  { id: 178, text: "An event from this input has a timestamp of 10:55. What timezone will Splunk add to the event as part of indexing?", text_ja: "UF設定がある場合、タイムスタンプのタイムゾーンはどうなる？", options: { A: "Universal Coordinated Time.", B: "The timezone of the forwarder.", C: "The timezone of the search head.", D: "The timezone of the indexer that indexed the event." }, answer: ["B"], explain: "データ内にタイムゾーン情報がなく、props.confでも指定がない場合、Splunkは<strong>転送元（Forwarder）のタイムゾーン</strong>をデフォルトとして使用します。" },  { id: 179, text: "An admin oversees an environment with a 1000 GB / day license. The configuration file server.conf has strict_pool_quota=false set. The license is divided into the following three pools, and today's usage is shown on the right-hand column:\n\nGiven this, which pool(s) are issued warnings?", text_ja: "strict_pool_quota=false の場合、警告は出るか？", options: { A: "Z only", B: "None", C: "All pools", D: "Y and Z" }, answer: ["B"], explain: "`strict_pool_quota=false` の場合、ライセンス全体の合計を超えない限り、個別のプールが割り当てを超過しても警告にはなりません。" },
+  { id: 180, text: "What is the timespan for which a Splunk Enterprise Trial License is valid?", text_ja: "Enterprise Trial ライセンスの有効期間は？", options: { A: "30 days", B: "60 days", C: "90 days", D: "180 days" }, answer: ["B"], explain: "<strong>60日間</strong>です。" },
+  { id: 181, text: "A sourcetype has been explicitly set in inputs.conf. How can the sourcetype be fine-tuned in props.conf during the Input phase?", text_ja: "inputs.confで設定されたsourcetypeをprops.confで調整するには？", options: { A: "By using the source stanza value in props.conf.", B: "By overriding it using the sourcetype value in a new source stanza.", C: "The sourcetype value cannot be changed in props.conf.", D: "By adding the new sourcetype, followed by a comma, after the old sourcetype in a new stanza of props.conf." }, answer: ["B"], explain: "`` スタンザを使用して、特定のソースに対するsourcetypeを上書きします。" },
+  { id: 182, text: "The following stanzas in inputs.conf are currently being used by a deployment client:\n\n[udp://10.10.10.10:9997]\nconnection_host = ip\n\nWhich of the following statements is true of data that is received via this input?", text_ja: "connection_host=ip の場合、どうなるか？", options: { A: "The host value associated with data received will be the IP address that sent the data.", B: "If Splunk is restarted, data may be lost.", C: "Local firewall ports do not need to be opened on the deployment client since the port is defined in inputs.conf.", D: "If Splunk is restarted, data will be queued and then sent when Splunk has restarted." }, answer: ["A"], explain: "`connection_host = ip` により、hostフィールドの値が送信元のIPアドレスになります。" },
+  { id: 183, text: "Which of the following is an alternative method to manually editing the outputs.conf file on the forwarder to send data?", text_ja: "outputs.confの手動編集以外の設定方法は？", options: { A: "Run the splunk add server command on each indexer.", B: "Run the splunk add forward-indexer command for each indexer.", C: "Run the splunk add forwarder command on each indexer.", D: "Run the splunk add forward-server command for each indexer." }, answer: ["D"], explain: "CLIコマンド `splunk add forward-server` を使用します。" },
+  { id: 184, text: "What command is used to configure a deployment client?", text_ja: "Deployment Clientを設定するコマンドは？", options: { A: "splunk set client-poll", B: "splunk set config-client", C: "splunk set deploy-client", D: "splunk set deploy-poll" }, answer: ["D"], explain: "`splunk set deploy-poll` です。" },
+  { id: 185, text: "Which of the following is true about the Data Preview step in the Add Data workflow?", text_ja: "Data Previewステップについて正しいのは？", options: { A: "Transformations that mask the raw data can be reviewed.", B: "Transformations that change the sourcetype can be reviewed.", C: "Transformations that route data to different indexes can be reviewed.", D: "Transformations that extract fields can be reviewed." }, answer: ["D"], explain: "フィールド抽出（Field Extractions）の結果をレビューできます。" },
+  { id: 186, text: "Which of these is not a valid way to get data into Splunk?", text_ja: "Splunkへのデータ取り込みとして無効な方法は？", options: { A: "Splunk Connect for Syslog", B: "Splunk Universal Forwarder", C: "Splunk Connect for S3", D: "Splunk Heavy Forwarder" }, answer: ["C"], explain: "「Splunk Connect for S3」という名称の公式ツールはありません（Add-on for AWSを使用します）。" },
+  { id: 187, text: "When configuring Distributed Search, which of the following stanzas will add search peers?", text_ja: "分散検索設定でピアを追加するスタンザは？", options: { A: "[distributedSearch]\nservers = https://192.168.1.1:8089, https://192.168.1.2:8089", B: "[distributedSearch]\nservers = ://192.168.1.1, ://192.168.1.2", C: "[distributedSearch]\nservers = 192.168.1.1, 192.168.1.2", D: "[distributedSearch]\nservers = 192.168.1.1:8089, 192.168.1.2:8089" }, answer: ["D"], explain: "`IPアドレス:管理ポート(8089)` の形式でカンマ区切りで指定します。" },
+  { id: 188, text: "What is the correct order of index time precedence?\n(Highest to Lowest)", text_ja: "インデックス時の優先順位（高→低）は？", options: { A: ".../etc/users/local > .../etc/system/default", B: ".../etc/apps/local > .../etc/users/local", C: ".../etc/system/local > .../etc/apps/local > .../etc/apps/default > .../etc/system/default", D: ".../etc/system/default > .../etc/system/local" }, answer: ["C"], explain: "インデックス時（Index-time）の優先順位は、<strong>System Local</strong>が最も高く、次にApp Local、App Default、最後にSystem Defaultとなります。※User contextは検索時のみ有効です。" },  { id: 189, text: "Which stanza value in props.conf defines index-time data masking?", text_ja: "インデックス時のデータマスキングを定義する値は？", options: { A: "EXTRACT", B: "REPORT", C: "TRANSFORMS", D: "TRUNCATE" }, answer: ["C"], explain: "<strong>TRANSFORMS</strong> 属性を使って transforms.conf を呼び出します。" },
+  { id: 190, text: "Which of the following primary authentication methods is not supported with Splunk handling its paired multi-factor authentication method?", text_ja: "SplunkのMFAとペアにできない認証方式は？", options: { A: "SAML with Duo Security", B: "LDAP with Duo Security", C: "Scripted with Duo Security", D: "Native with Duo Security" }, answer: ["A"], explain: "SAML認証を使用する場合、MFAは通常IdP（Identity Provider）側で行うため、Splunk側のMFA機能とは併用しません。" },
+  { id: 191, text: "Which scenario is applicable given the stanzas in authentication.conf below?", text_ja: "authentication.confの設定（MFA関連）で適用されるシナリオは？", options: { A: "Multifactor authentication is required to log into the host operating system.", B: "If Splunk cannot connect to the multifactor authentication provider, authentications will be successful without completing a multifactor challenge.", C: "If Splunk cannot connect to the multifactor authentication provider, all logins will be denied.", D: "The secretKey does not need to be protected since multifactor authentication is turned on." }, answer: ["C"], explain: "MFAプロバイダに接続できない場合、セキュリティのためログインは拒否されます（Fail-close）。" },
+  { id: 192, text: "There is a file with a vast amount of old data. Which of the following inputs. conf attributes would allow an admin to monitor the file for updates without indexing the pre-existing data?", text_ja: "既存データを無視して新規更新のみ監視する属性は？", options: { A: "followTail", B: "ignoreOlderThan", C: "monitor", D: "allowList" }, answer: ["A"], explain: "<strong>followTail</strong> です。" },
+  { id: 193, text: "The Deployment Server is overwhelmed by forwarders checking in too frequently. To address this problem, the admin wants to have forwarders check in on an hourly basis. How would the admin accomplish this?", text_ja: "Forwarderのチェックインを1時間毎にする設定は？", options: { A: "Deploy deploymentclient.conf to the forwarders containing phoneHomeIntervalInSecs = 3600.", B: "Deploy deploymentclient.conf to the Deployment Server containing phoneHomeIntervalInSecs = 3600.", C: "Deploy serverclass.conf to the Deployment Server containing phoneHomeIntervalInSecs = 3600.", D: "Deploy serverclass.conf to the forwarders containing phoneHomeIntervalInSecs = 3600." }, answer: ["A"], explain: "Forwarderに `deploymentclient.conf` を配布し、`phoneHomeIntervalInSecs` を設定します。" },
+  { id: 194, text: "The following stanzas in inputs. conf are currently being used by a deployment client:\n\n[udp://...]\n\nWhich of the following statements is true of data that is received via this input?", text_ja: "inputs.conf設定（UDP）について正しいのは？", options: { A: "Local firewall ports do not need to be opened on the deployment client since the port is defined in inputs.conf.", B: "If Splunk is restarted, data may be lost.", C: "If Splunk is restarted, data will be queued and then sent when Splunk has restarted.", D: "The host value associated with data received will be the IP address that sent the data." }, answer: ["B"], explain: "UDPデータはバッファリングされないため、再起動時に失われる可能性があります。" },
+  { id: 195, text: "Metadata settings are assigned when Splunk indexes event data. Which of the following is not a default metadata value?", text_ja: "デフォルトのメタデータでないものは？", options: { A: "source", B: "index", C: "permissions", D: "host" }, answer: ["C"], explain: "permissions（権限）はイベントごとのメタデータではありません。" },
+  { id: 196, text: "A Universal Forwarder has the following active stanza... timestamp of 10:55. What timezone will Splunk add to the event as part of indexing?", text_ja: "タイムスタンプ10:55のイベントに付与されるタイムゾーンは？", options: { A: "Universal Coordinated Time.", B: "The timezone of the indexer that indexed the event.", C: "The timezone of the search head.", D: "The timezone of the forwarder." }, answer: ["D"], explain: "Q178と同様です。データにTZ情報が含まれない場合、Splunkは<strong>Forwarderのシステムタイムゾーン</strong>を割り当てます。" },
+  { id: 198, text: "How would you configure your distsearch.conf to allow you to run the search below?\n\nsourcetype=access_combined status=200 action=purchase splunk_server_group=HOUSTON", text_ja: "splunk_server_group=HOUSTON を有効にする設定は？", options: { A: "[distributedSearch:NYC]...", B: "[distributedSearch]...", C: "[distributedSearch]... [distributedSearch:NYC]... [distributedSearch:HOUSTON] default = false servers = houston1:8089, houston2:8089", D: "..." }, answer: ["C"], explain: "特定のグループスタンザ `[distributedSearch:HOUSTON]` を設定します。" },
+  { id: 199, text: "A Universal Forwarder is monitoring a very active syslog stream and as a result is unable to switch between destinations. How would an admin safely remediate this issue?", text_ja: "アクティブなsyslogで宛先切替ができない。どう対処する？", options: { A: "Configure forceTimebasedAutoLB on the forwarder.", B: "Configure useAck on the forwarder.", C: "Configure and enable the EVENT_BREAKER on the forwarder.", D: "Configure and enable the LINE_BREAKER on the forwarder." }, answer: ["A"], explain: "`forceTimebasedAutoLB` を設定して、イベントの切れ目を待たずに時間ベースで強制的に切り替えます。" },
+  { id: 200, text: "Which of the following is a valid method to create a Splunk user?", text_ja: "ユーザー作成の有効な方法は？", options: { A: "Add the username to users.conf.", B: "Splunk REST API.", C: "Create a user on the host operating system.", D: "Create a support ticket." }, answer: ["B"], explain: "Splunkの **REST API** を使用してユーザーを作成できます。" },
+  { id: 201, text: "Which of the following is true when authenticating users to Splunk using LDAP?", text_ja: "LDAP認証について正しいのは？", options: { A: "LDAP group names must match the Splunk role name defined in authorize.conf.", B: "Splunk only supports encrypted LDAP connections.", C: "Splunk will search each LDAP strategy in the order in which they are listed in authentication.conf.", D: "LDAP will take precedence over local users with the same username as defined in etc/passwd." }, answer: ["C"], explain: "複数のLDAP戦略（ストラテジー）がある場合、設定順に検索されます。" },
+  { id: 202, text: "Which of the methods listed below supports multi-factor authentication?", text_ja: "MFAをサポートする方式は？", options: { A: "Security Assertion Markup Language (SAML)", B: "OpenID", C: "Lightweight Directory Access Protocol (LDAP)", D: "Single Sign-On (SSO)" }, answer: ["A"], explain: "<strong>SAML</strong> です。" },
+  { id: 203, text: "Which of the following is an acceptable channel value when using the HTTP Event Collector indexer acknowledgement capability?", text_ja: "HEC Indexer ACKのチャンネル値として適切なのは？", options: { A: "IP Address", B: "Hash Checksum", C: "GUID", D: "DNS" }, answer: ["C"], explain: "一意の識別子として <strong>GUID</strong> を使用します。" },
+  { id: 204, text: "A new XML data source contains multiple events. Each event in this data source starts with an element.\nWhich of the following props.conf configuration would break this data stream into events during the parsing phase?", text_ja: "XMLデータソースをイベント分割する設定は？", options: { A: "REGEX = ([\\r\\n]+)\\s*\nSHOULD_LINEMERGE = false", B: "EVENT_BREAKER = ([\\r\\n]+)\\s*\nSHOULD_LINEMERGE = false", C: "BREAK_ONLY_BEFORE = ([\\r\\n]+)\\s*\nSHOULD_LINEMERGE = false", D: "LINE_BREAKER = ([\\r\\n]+)\\s*\nSHOULD_LINEMERGE = false" }, answer: ["C"], explain: "XMLのように開始タグが明確な場合、`BREAK_ONLY_BEFORE` を使用します。" },
+  { id: 205, text: "In which of the following scenarios would a monitored log file be re-ingested by Splunk?", text_ja: "ログファイルが再取り込みされるシナリオは？", options: { A: "The log file is renamed.", B: "The Splunk instance is restarted.", C: "The fish bucket checkpoint is cleared.", D: "A second file monitor is set up to ingest the log." }, answer: ["C"], explain: "Fishbucket（チェックポイント）をクリアすると、Splunkは未読ファイルとみなし再取り込みします。" },
+  { id: 206, text: "As part of setting up Distributed Search, what capability on the Search Peer is required to authenticate access?", text_ja: "分散検索設定時、Search Peerで認証に必要なCapabilityは？", options: { A: "edit_dist_peer", B: "edit_monitor", C: "change_authentication", D: "edit_user" }, answer: ["D"], explain: "認証用のユーザーを作成するため、<strong>edit_user</strong> 権限が必要です。" },
+  { id: 207, text: "How would you configure your distsearch.conf to allow you to run the search below?\n\nsourcetype=access_combined status=200 action=purchase splunk_server_group=HOUSTON", text_ja: "splunk_server_group=HOUSTON 用の設定は？", options: { A: "[distributedSearch]\nservers = nyc1:8089; nyc2:80894; houston1:8089; houston2:8089...", B: "[distributedSearch]\nservers = nyc1, nyc2, houston1, houston2...", C: "[distributedSearch:NYC]\ndefault = false\nservers = nyc1:8089, nyc2:8089\n\n[distributedSearch:HOUSTON]\ndefault = false\nservers = houston1:8089, houston2:8089", D: "[distributedSearch]\nservers = nyc1:8089, nyc2:8089, houston1:8089, houston2:8089..." }, answer: ["C"], explain: "特定のグループスタンザ `[distributedSearch:GroupName]` を定義します。" },
+  { id: 208, text: "A Splunk index has the following configuration: ... Assume hot buckets only roll based on size. What is the correct bucket life cycle for the data?", text_ja: "サイズベースでロールする場合のバケットライフサイクルは？", options: { A: "Hot > Warm > Delete", B: "Hot > Warm > Cold > Delete", C: "Hot > Warm > Archive", D: "Hot > Warm > Cold > Archive" }, answer: ["D"], explain: "標準的なライフサイクルは **Hot > Warm > Cold > Archive**（またはDelete）です。" },
+  { id: 209, text: "Which file will be matched for the following monitor stanza in inputs.conf?\n[monitor:///var/log/*/bar/…/*.txt]", text_ja: "このスタンザにマッチするファイルは？", options: { A: "/var/log/host1/bar/foo.txt", B: "/var/log/host1/temp/bar/foo.txt", C: "/var/log/host1/bar/subdir/foo.txt", D: "/var/log/host1/temp/bar/subdir/csv/foo.txt" }, answer: ["C"], explain: "<code>*</code>は1階層にのみマッチするため、<code>host1/temp</code>のように2階層あるBやDは除外されます。Cは<code>...</code>が<code>subdir</code>にマッチするため正解です。" }
+];
+
+/* アプリケーションロジック */
+const STORAGE_KEY = 'spl_quiz_jp_fixed_v7_auto_multi';
+const state = { order: [], idx: 0, lang: 'ja', ans: {}, res: {}, review: false, explain: false, optOrder: {} }; 
+const $ = id => document.getElementById(id);
+
+function init() {
+  // 自動補正: 正解が2つ以上ある、または問題文に「複数」「all that apply」が含まれる場合は multi=true にする
+  QUIZ.forEach(q => {
+    if (q.answer.length > 1 || 
+        q.text.toLowerCase().includes("choose all") || 
+        q.text.toLowerCase().includes("select all") || 
+        (q.text_ja && q.text_ja.includes("複数"))) {
+        q.multi = true;
+    }
+  });
+
+  QUIZ.sort((a,b) => a.id - b.id);
+  const s = localStorage.getItem(STORAGE_KEY);
+  if (s) {
+    try { 
+      const parsed = JSON.parse(s);
+      if (parsed.order && parsed.order.length === QUIZ.length) {
+        Object.assign(state, parsed);
+      } else {
+        resetOrder();
+      }
+    } catch(e) { console.error(e); }
+  } else {
+    resetOrder();
+  }
+  render();
+}
+
+function resetOrder() {
+  state.order = QUIZ.map((_, i) => i);
+  for (let i = state.order.length - 1; i > 0; i--) {
+    const r = Math.floor(Math.random() * (i + 1));
+    [state.order[i], state.order[r]] = [state.order[r], state.order[i]];
+  }
+  state.idx = 0;
+  state.ans = {};
+  state.res = {};
+  state.optOrder = {}; 
+  save();
+}
+
+function save() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function render() {
+  if (state.idx >= state.order.length) state.idx = 0;
+  const q = QUIZ[state.order[state.idx]];
+  const isJa = state.lang === 'ja';
+
+  $('qidx').textContent = `Q ${state.idx + 1} / ${state.order.length}`;
+  $('qtype').textContent = `#${q.id}` + (q.multi ? " (Multi)" : "");
+  
+  $('qtext').textContent = (isJa && q.text_ja) ? q.text_ja : q.text;
+  
+  $('btnLang').textContent = isJa ? "🇺🇸 English" : "🇯🇵 日本語";
+  $('btnCheck').textContent = "採点";
+  $('btnNext').textContent = "次へ";
+  $('btnPrev').textContent = "前へ";
+  $('btnReset').textContent = "リセット";
+  $('lblReview').textContent = "間違いのみ";
+  $('lblExplain').textContent = "自動解説";
+
+  const done = Object.keys(state.res).length;
+  const ok = Object.values(state.res).filter(v => v).length;
+  const pct = done ? Math.round(ok / done * 100) : 0;
+  
+  let scoreHtml = `${ok}/${done} (${pct}%)`;
+  if (pct >= 70 && done > 0) {
+    scoreHtml += ` <span class="pass-active">🈴 合格ライン到達！</span>`;
+  }
+  $('score').innerHTML = scoreHtml;
+
+  // 全問完了時の合格祝い
+  const congratsDiv = document.getElementById('congratsArea');
+  if (done === state.order.length && pct >= 70) {
+    congratsDiv.innerHTML = `<div class="congrats-box">🎉 合格おめでとうございます！ 🎉<br><span style="font-size:0.9em; font-weight:normal;">全${done}問中、${ok}問正解 (正解率${pct}%) でクリアしました！</span></div>`;
+  } else {
+    congratsDiv.innerHTML = '';
+  }
+
+  $('bar').style.width = `${((state.idx + 1) / state.order.length) * 100}%`;
+
+  $('choices').innerHTML = '';
+  
+  if (!state.optOrder[q.id]) {
+    let keys = Object.keys(q.options);
+    for (let i = keys.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [keys[i], keys[j]] = [keys[j], keys[i]];
+    }
+    state.optOrder[q.id] = keys;
+    save();
+  }
+  
+  const savedKeys = state.optOrder[q.id];
+  const userAns = state.ans[q.id] || [];
+  const result = state.res[q.id];
+
+  savedKeys.forEach(key => {
+    const val = q.options[key];
+    const label = document.createElement('label');
+    label.className = 'choice';
+    const input = document.createElement('input');
+    input.type = q.multi ? 'checkbox' : 'radio';
+    input.name = 'opt';
+    input.value = key;
+    if (userAns.includes(key)) input.checked = true;
+    
+    input.onchange = () => {
+      // ラジオボタンの場合は他をクリアしてからセット（見た目だけでなくステートも）
+      if (!q.multi) {
+         state.ans[q.id] = [key];
+      } else {
+         const checked = Array.from(document.querySelectorAll('input[name=opt]:checked'));
+         state.ans[q.id] = checked.map(e => e.value);
+      }
+      save();
+      updateStyles(q);
+    };
+    
+    label.appendChild(input);
+    const keySpan = document.createElement('span');
+    keySpan.className = 'key-label';
+    keySpan.textContent = key + ".";
+    label.appendChild(keySpan);
+    
+    const textSpan = document.createElement('span');
+    textSpan.textContent = val;
+    label.appendChild(textSpan);
+    $('choices').appendChild(label);
+  });
+  
+  updateStyles(q);
+
+  if (result !== undefined) {
+    $('explain').style.display = 'block';
+    const status = result ? "正解！" : "不正解...";
+    const color = result ? '#6ee7b7' : '#fca5a5';
+    $('explain').innerHTML = `<strong style="color:${color};font-size:1.1em">${status}</strong><br><br><strong>${isJa?"正解":"Answer"}:</strong> ${q.answer.join(', ')}<hr>${q.explain}`;
+  } else if (state.explain) {
+    $('explain').style.display = 'block';
+    $('explain').innerHTML = `<strong>${isJa?"正解":"Answer"}:</strong> ${q.answer.join(', ')}<hr>${q.explain}`;
+  } else {
+    $('explain').style.display = 'none';
+  }
+  
+  $('btnPrev').disabled = (state.idx === 0);
+  $('btnNext').disabled = (state.idx === state.order.length - 1);
+  $('chkReview').checked = state.review;
+  $('chkShowExplain').checked = state.explain;
+}
+
+function updateStyles(q) {
+  if (state.res[q.id] === undefined) return;
+  document.querySelectorAll('label.choice').forEach(lbl => {
+    lbl.classList.remove('correct', 'incorrect');
+    const input = lbl.querySelector('input');
+    const key = input.value;
+    
+    if (q.answer.includes(key)) {
+      if (input.checked) lbl.classList.add('correct');
+      else lbl.style.border = "1px solid var(--accent)";
+    } else if (input.checked) {
+      lbl.classList.add('incorrect');
+    }
+  });
+}
+
+$('btnCheck').onclick = () => {
+  const qId = QUIZ[state.order[state.idx]].id;
+  const ans = state.ans[qId];
+  if (!ans || !ans.length) return alert(state.lang==='ja' ? "選択してください" : "Please select an answer.");
+  
+  const q = QUIZ.find(x => x.id === qId);
+  const isCorrect = (ans.length === q.answer.length) && q.answer.every(a => ans.includes(a));
+  state.res[qId] = isCorrect;
+  save();
+  render();
+};
+
+$('btnNext').onclick = () => {
+  if (state.idx < state.order.length - 1) { state.idx++; save(); render(); }
+};
+$('btnPrev').onclick = () => {
+  if (state.idx > 0) { state.idx--; save(); render(); }
+};
+$('btnReset').onclick = () => {
+  if (confirm(state.lang==='ja' ? "進捗をリセットしますか？" : "Reset progress?")) {
+    localStorage.removeItem(STORAGE_KEY);
+    init();
+    location.reload();
+  }
+};
+$('btnLang').onclick = () => {
+  state.lang = (state.lang === 'en' ? 'ja' : 'en');
+  save();
+  render();
+};
+$('chkReview').onchange = (e) => {
+  state.review = e.target.checked;
+  if (state.review) {
+    const wrongs = Object.keys(state.res).filter(id => state.res[id] === false).map(Number);
+    if (!wrongs.length) { 
+      alert(state.lang==='ja' ? "間違えた問題はありません。" : "No incorrect answers yet."); 
+      e.target.checked = false; 
+      state.review = false; 
+      return; 
+    }
+    state.order = wrongs.map(id => QUIZ.findIndex(q => q.id === id));
+    state.idx = 0;
+  } else {
+    resetOrder();
+  }
+  save();
+  render();
+};
+$('chkShowExplain').onchange = (e) => {
+  state.explain = e.target.checked;
+  save();
+  render();
+};
+
+init();
+</script>
+</body>
+</html>
